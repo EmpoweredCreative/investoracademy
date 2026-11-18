@@ -1,13 +1,6 @@
-import {
-  CorePlanMode,
-  FinalizationReason,
-  LedgerType,
-  PremiumPolicy,
-  Prisma,
-  WheelCategory,
-} from "@prisma/client";
+import { FinalizationReason, LedgerType, Prisma, WheelCategory } from "@prisma/client";
 import { DEFAULT_BUCKET } from "@/lib/buckets";
-import { applyBasisReduction } from "./fifoLots";
+import { countsAsWheelIncome } from "@/lib/core/wheelEligible";
 
 type TxClient = Prisma.TransactionClient;
 
@@ -26,13 +19,6 @@ export function computeNrop(entries: { type: LedgerType; amount: Prisma.Decimal 
   return nrop;
 }
 
-/** Legacy PremiumPolicy → CorePlanMode, used when a holding has no CorePlan yet. */
-export const POLICY_TO_MODE: Record<PremiumPolicy, CorePlanMode> = {
-  REINVEST_ON_CLOSE: "ACCUMULATE",
-  BASIS_REDUCTION: "REDUCE_BASIS",
-  CASHFLOW: "INCOME",
-};
-
 export async function getHeldShares(tx: TxClient, accountId: string, underlyingId: string) {
   const agg = await tx.stockLot.aggregate({
     where: { accountId, underlyingId, remaining: { gt: 0 } },
@@ -41,6 +27,7 @@ export async function getHeldShares(tx: TxClient, accountId: string, underlyingI
   return agg._sum.remaining ?? ZERO;
 }
 
+/** A core stock's premium available to spend. */
 export async function getBucketBalance(tx: TxClient, accountId: string, underlyingId: string) {
   const agg = await tx.premiumBucketEntry.aggregate({
     where: { accountId, underlyingId },
@@ -50,66 +37,65 @@ export async function getBucketBalance(tx: TxClient, accountId: string, underlyi
 }
 
 /**
- * Resolve the effective plan mode for a core holding.
- * Order: per-trade policy override → CorePlan (with goal switch) → legacy underlying/account policy → ACCUMULATE.
- * When the share goal is reached the stored plan is switched to `modeAfterGoal`.
+ * Add wheel income (premium or a dividend; negative for a loss) to a core stock.
+ * A loss bigger than the premium available is paid from cash: a LOSS_FROM_CASH
+ * entry tops the balance back up to $0, so later premium isn't used to repay it.
  */
-async function resolveCoreMode(
+export async function recordWheelIncome(
   tx: TxClient,
-  args: {
+  input: {
     accountId: string;
-    userId: string;
     underlyingId: string;
-    symbol: string;
-    instancePolicy: PremiumPolicy | null;
-    underlyingPolicy: PremiumPolicy | null;
-    accountPolicy: PremiumPolicy | null;
+    kind: "PREMIUM_IN" | "DIVIDEND_IN";
+    amount: Prisma.Decimal;
+    occurredAt: Date;
+    note?: string;
+    strategyInstanceId?: string;
+    ledgerEntryId?: string;
+    /** Legs of a multi-leg trade skip this; the floor applies to the trade's net once every leg has closed. */
+    floor?: boolean;
   }
-): Promise<CorePlanMode> {
-  if (args.instancePolicy) return POLICY_TO_MODE[args.instancePolicy];
+) {
+  const { accountId, underlyingId, occurredAt } = input;
+  const links = { strategyInstanceId: input.strategyInstanceId ?? null, ledgerEntryId: input.ledgerEntryId ?? null };
+  await tx.premiumBucketEntry.create({
+    data: { accountId, underlyingId, ...links, kind: input.kind, amount: input.amount, occurredAt, note: input.note },
+  });
+  if (!input.amount.isNegative() || input.floor === false) return;
+  await topUpLoss(tx, accountId, underlyingId, links.strategyInstanceId, occurredAt);
+}
 
-  const plan = await tx.corePlan.findUnique({ where: { underlyingId: args.underlyingId } });
-  if (plan) {
-    if (plan.shareGoal != null && plan.mode !== plan.modeAfterGoal) {
-      const shares = await getHeldShares(tx, args.accountId, args.underlyingId);
-      if (shares.gte(plan.shareGoal)) {
-        await tx.corePlan.update({ where: { id: plan.id }, data: { mode: plan.modeAfterGoal } });
-        await tx.notification.create({
-          data: {
-            userId: args.userId,
-            accountId: args.accountId,
-            title: `${args.symbol} share goal reached`,
-            body: `You hold ${shares.toString()} of ${plan.shareGoal} target shares. ${args.symbol} premium now goes to ${plan.modeAfterGoal === "INCOME" ? "cash flow" : "cost-basis reduction"}.`,
-          },
-        });
-        return plan.modeAfterGoal;
-      }
-    }
-    return plan.mode;
+async function topUpLoss(tx: TxClient, accountId: string, underlyingId: string, strategyInstanceId: string | null, occurredAt: Date) {
+  const balance = await getBucketBalance(tx, accountId, underlyingId);
+  if (balance.isNegative()) {
+    await tx.premiumBucketEntry.create({
+      data: {
+        accountId,
+        underlyingId,
+        strategyInstanceId,
+        kind: "LOSS_FROM_CASH",
+        amount: balance.neg(),
+        occurredAt,
+        note: "Loss beyond the premium available, paid from cash",
+      },
+    });
   }
-
-  const legacy = args.underlyingPolicy ?? args.accountPolicy;
-  return legacy ? POLICY_TO_MODE[legacy] : "ACCUMULATE";
 }
 
 export interface SettlementResult {
   nrop: Prisma.Decimal;
   bucket: WheelCategory;
-  coreMode: CorePlanMode | null;
-  reinvestSuggestedShares: number | null;
+  /** True when the leg's net went to its core stock as wheel income. */
+  wheelIncome: boolean;
 }
 
 /**
- * Finalize an option StrategyInstance and route its premium.
+ * Finalize an option StrategyInstance and, when it's a wheel trade on a core
+ * stock, add its net to that stock's wheel income.
  *
  * Every close path (manual BTC/STC/expire/assign, journal close, CSV import, broker sync)
- * goes through here so bucket accounting stays consistent.
- *
- * Routing only applies to SHORT options in the CORE bucket:
- *   ACCUMULATE   → PREMIUM_IN; suggest a reinvest when the bucket can buy shares
- *   REDUCE_BASIS → PREMIUM_IN + BASIS_APPLIED (lowers lot cost basis)
- *   INCOME       → PREMIUM_IN + CASH_OUT (released to Free Money)
- * Speculation and Free Money premium stays as plain account cash.
+ * goes through here so the accounting stays consistent. Rolls need nothing special:
+ * the buyback's loss and the new leg's credit each settle here and net out.
  */
 export async function settleOptionInstance(
   tx: TxClient,
@@ -119,8 +105,7 @@ export async function settleOptionInstance(
     where: { id: input.instanceId },
     include: {
       ledgerEntries: true,
-      underlying: { include: { wheelClassification: true } },
-      account: { select: { userId: true, defaultPolicy: true } },
+      underlying: { include: { wheelClassification: true, corePlan: true } },
     },
   });
 
@@ -139,111 +124,47 @@ export async function settleOptionInstance(
   // Re-settling (e.g. edited exit price) must not double count.
   await reverseSettlement(tx, instance.id);
 
-  const bucket =
-    instance.wheelCategoryOverride ?? instance.underlying.wheelClassification?.category ?? DEFAULT_BUCKET;
-
-  const result: SettlementResult = { nrop, bucket, coreMode: null, reinvestSuggestedShares: null };
-  if (bucket !== "CORE" || instance.longShort !== "SHORT" || nrop.isZero()) return result;
-
-  const { accountId, underlyingId } = instance;
-  const symbol = instance.underlying.symbol;
-  const mode = await resolveCoreMode(tx, {
-    accountId,
-    userId: instance.account.userId,
-    underlyingId,
-    symbol,
-    instancePolicy: instance.premiumPolicyOverride,
-    underlyingPolicy: instance.underlying.premiumPolicy,
-    accountPolicy: instance.account.defaultPolicy,
+  const stockCategory = instance.underlying.wheelClassification?.category ?? null;
+  const bucket = instance.wheelCategoryOverride ?? stockCategory ?? DEFAULT_BUCKET;
+  const counts = countsAsWheelIncome({
+    longShort: instance.longShort,
+    strategyType: instance.strategyType,
+    grouped: instance.strategyGroupId != null,
+    wheelCategoryOverride: instance.wheelCategoryOverride,
+    stockCategory,
   });
-  result.coreMode = mode;
+  const countFrom = instance.underlying.corePlan?.countFrom;
+  const result: SettlementResult = { nrop, bucket, wheelIncome: false };
+  if (!counts || nrop.isZero() || (countFrom && input.finalizedAt < countFrom)) return result;
 
-  // Losing core trades only reduce an accumulating bucket; basis and income modes ignore losses.
-  if (nrop.isNegative() && mode !== "ACCUMULATE") return result;
-
-  const base = {
-    accountId,
-    underlyingId,
-    strategyInstanceId: instance.id,
+  await recordWheelIncome(tx, {
+    accountId: instance.accountId,
+    underlyingId: instance.underlyingId,
+    kind: "PREMIUM_IN",
+    amount: nrop,
     occurredAt: input.finalizedAt,
-  };
-  await tx.premiumBucketEntry.create({
-    data: { ...base, kind: "PREMIUM_IN", amount: nrop, note: `${symbol} ${instance.callPut ?? ""} ${instance.strike ?? ""}`.trim() },
+    strategyInstanceId: instance.id,
+    floor: !instance.strategyGroupId,
+    note: `${instance.underlying.symbol} ${instance.longShort === "LONG" ? "+" : "−"}${instance.strike ?? ""}${instance.callPut === "CALL" ? "C" : "P"}`,
   });
-
-  if (mode === "REDUCE_BASIS") {
-    const { totalReduction } = await applyBasisReduction({ accountId, underlyingId, premiumAmount: nrop }, tx);
-    if (totalReduction.gt(0)) {
-      await tx.premiumBucketEntry.create({
-        data: { ...base, kind: "BASIS_APPLIED", amount: totalReduction.neg() },
-      });
-    }
-    // No shares to reduce → premium stays in the bucket until shares exist.
-  } else if (mode === "INCOME") {
-    await tx.premiumBucketEntry.create({ data: { ...base, kind: "CASH_OUT", amount: nrop.neg() } });
-  } else {
-    result.reinvestSuggestedShares = await suggestReinvest(tx, {
-      accountId,
-      underlyingId,
-      instanceId: instance.id,
-      currentPrice: instance.underlying.currentPrice,
-      finalizedAt: input.finalizedAt,
+  // A spread's loss is judged on the whole trade, once its last leg closes.
+  if (instance.strategyGroupId) {
+    const legs = await tx.strategyInstance.findMany({
+      where: { accountId: instance.accountId, strategyGroupId: instance.strategyGroupId },
+      select: { id: true, status: true },
     });
+    if (legs.every((l) => l.status === "FINALIZED")) {
+      const ids = legs.map((l) => l.id);
+      await tx.premiumBucketEntry.deleteMany({ where: { strategyInstanceId: { in: ids }, kind: "LOSS_FROM_CASH" } });
+      const net = (await tx.premiumBucketEntry.findMany({ where: { strategyInstanceId: { in: ids }, kind: "PREMIUM_IN" } })).reduce(
+        (s, e) => s.plus(e.amount),
+        ZERO
+      );
+      if (net.isNegative()) await topUpLoss(tx, instance.accountId, instance.underlyingId, instance.id, input.finalizedAt);
+    }
   }
-
+  result.wheelIncome = true;
   return result;
-}
-
-/**
- * Create (or refresh) a reinvest signal when the bucket can buy at least the plan's threshold of shares.
- * Older pending signals for the same holding are superseded so only one suggestion is live.
- */
-async function suggestReinvest(
-  tx: TxClient,
-  args: {
-    accountId: string;
-    underlyingId: string;
-    instanceId: string;
-    currentPrice: Prisma.Decimal | null;
-    finalizedAt: Date;
-  }
-): Promise<number | null> {
-  const balance = await getBucketBalance(tx, args.accountId, args.underlyingId);
-  if (balance.lte(0)) return null;
-
-  const plan = await tx.corePlan.findUnique({ where: { underlyingId: args.underlyingId } });
-  const threshold = plan?.reinvestThresholdShares ?? 1;
-
-  let shares: number | null = null;
-  if (args.currentPrice && args.currentPrice.gt(0)) {
-    shares = balance.div(args.currentPrice).floor().toNumber();
-    if (shares < threshold) return null;
-  }
-
-  await tx.reinvestSignal.updateMany({
-    where: {
-      accountId: args.accountId,
-      underlyingId: args.underlyingId,
-      status: { in: ["CREATED", "NOTIFIED", "SNOOZED"] },
-      instanceId: { not: args.instanceId },
-    },
-    data: { status: "SKIPPED", notes: "Superseded by a newer premium credit" },
-  });
-
-  await tx.reinvestSignal.upsert({
-    where: { instanceId: args.instanceId },
-    create: {
-      accountId: args.accountId,
-      underlyingId: args.underlyingId,
-      instanceId: args.instanceId,
-      amount: balance,
-      dueAt: args.finalizedAt,
-      notes: shares != null ? `Bucket can buy ${shares} share${shares === 1 ? "" : "s"}` : null,
-    },
-    update: { amount: balance, status: "CREATED" },
-  });
-
-  return shares;
 }
 
 /**
@@ -251,26 +172,18 @@ async function suggestReinvest(
  * Does not change the instance's status; callers decide that.
  */
 export async function reverseSettlement(tx: TxClient, instanceId: string) {
-  const entries = await tx.premiumBucketEntry.findMany({ where: { strategyInstanceId: instanceId } });
-  for (const entry of entries) {
-    if (entry.kind === "BASIS_APPLIED") {
-      // BASIS_APPLIED is stored negative; re-apply the opposite to restore basis.
-      await applyBasisReduction(
-        { accountId: entry.accountId, underlyingId: entry.underlyingId, premiumAmount: entry.amount },
-        tx
-      );
-    }
+  await tx.premiumBucketEntry.deleteMany({ where: { strategyInstanceId: instanceId } });
+  // A spread's loss top-up sits on its last leg; it no longer applies once any leg reopens.
+  const inst = await tx.strategyInstance.findUnique({ where: { id: instanceId }, select: { accountId: true, strategyGroupId: true } });
+  if (inst?.strategyGroupId) {
+    await tx.premiumBucketEntry.deleteMany({
+      where: { kind: "LOSS_FROM_CASH", strategyInstance: { accountId: inst.accountId, strategyGroupId: inst.strategyGroupId } },
+    });
   }
-  if (entries.length > 0) {
-    await tx.premiumBucketEntry.deleteMany({ where: { strategyInstanceId: instanceId } });
-  }
-  await tx.reinvestSignal.deleteMany({
-    where: { instanceId, status: { in: ["CREATED", "NOTIFIED", "SNOOZED"] } },
-  });
 }
 
 /**
- * Re-open a finalized instance: reverse bucket routing and clear finalization fields.
+ * Re-open a finalized instance: reverse its wheel income and clear finalization fields.
  */
 export async function reopenOptionInstance(tx: TxClient, instanceId: string) {
   await reverseSettlement(tx, instanceId);

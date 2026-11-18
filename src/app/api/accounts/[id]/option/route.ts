@@ -42,7 +42,6 @@ export async function POST(
       buyingPowerEffect: data.buyingPowerEffect,
       occurredAt: new Date(data.occurredAt),
       strategyType: data.strategyType,
-      premiumPolicyOverride: data.premiumPolicyOverride,
       wheelCategoryOverride: data.wheelCategoryOverride,
       notes: data.notes,
       additionalLegs: data.additionalLegs,

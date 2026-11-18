@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bucketSchema, CORE_PLAN_MODES } from "@/lib/buckets";
+import { bucketSchema } from "@/lib/buckets";
 
 // ─── Auth ───────────────────────────────────────────────────
 export const loginSchema = z.object({
@@ -17,15 +17,14 @@ export const registerSchema = z.object({
 export const createAccountSchema = z.object({
   name: z.string().min(1).max(100),
   mode: z.enum(["SIMULATED", "LIVE_SCHWAB"]),
-  defaultPolicy: z.enum(["CASHFLOW", "BASIS_REDUCTION", "REINVEST_ON_CLOSE"]).nullable().optional(),
   notes: z.string().max(1000).optional(),
 });
 
 export const updateAccountSchema = createAccountSchema.partial().extend({
-  defaultPolicy: z.enum(["CASHFLOW", "BASIS_REDUCTION", "REINVEST_ON_CLOSE"]).nullable().optional(),
   cashBalance: z.number().min(0).optional(),
   cashflowReserve: z.number().min(0).optional(),
   onboardingCompletedAt: z.string().datetime().nullable().optional(),
+  trackRoi: z.boolean().optional(),
 });
 
 // ─── Manual Stock Entry ─────────────────────────────────────
@@ -73,7 +72,6 @@ export const optionEntrySchema = z.object({
     "SHORT_STRANGLE", "TIME_SPREAD",
     "LEAP_CALL", "LEAP_PUT",
   ]).optional(),
-  premiumPolicyOverride: z.enum(["CASHFLOW", "BASIS_REDUCTION", "REINVEST_ON_CLOSE"]).optional(),
   wheelCategoryOverride: bucketSchema.optional(),
   notes: z.string().max(1000).optional(),
   // Additional legs for multi-leg strategies
@@ -133,6 +131,49 @@ export const journalTradeSchema = z.object({
   outcomeRating: z.enum(["EXCELLENT", "GOOD", "NEUTRAL", "POOR", "TERRIBLE"]).nullable().optional(),
   wheelCategoryOverride: bucketSchema.nullable().optional(),
 });
+
+// ─── Journal attachments & notes ────────────────────────────
+export const journalAttachmentKindSchema = z.enum(["ORDER_ENTRY", "ENTRY_CHART", "EXIT_CHART", "ADJUSTMENT", "OTHER"]);
+export const journalAttachmentPatchSchema = z.object({
+  kind: journalAttachmentKindSchema.optional(),
+  caption: z.string().trim().max(500).nullable().optional(),
+});
+export const journalNoteSchema = z.object({
+  tradeKey: z.string().min(1),
+  kind: z.enum(["ENTRY", "ADJUSTMENT", "EXIT", "REVIEW", "NOTE"]).default("NOTE"),
+  body: z.string().trim().min(1).max(10_000),
+  occurredAt: z.string().datetime().optional(),
+});
+export const journalNotePatchSchema = journalNoteSchema.omit({ tradeKey: true }).partial();
+
+// ─── Trade plans ────────────────────────────────────────────
+// A leg as a thinkorswim order ticket shows it: buy/sell, contracts per unit, call/put, strike, expiration.
+export const tradePlanLegSchema = z.object({
+  callPut: z.enum(["CALL", "PUT"]),
+  side: z.enum(["BUY", "SELL"]),
+  ratio: z.number().int().min(1).max(10),
+  strike: z.number().positive(),
+  expiration: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  delta: z.number().finite().nullable().optional(),
+});
+export const tradePlanSchema = z.object({
+  symbol: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^\$?[A-Z./]{1,10}$/)
+    .transform((s) => s.replace(/^\$/, "")), // "$RUT" → "RUT", as the Schwab sync names it
+  legs: z.array(tradePlanLegSchema).min(1).max(4),
+  quantity: z.number().int().min(1).max(500),
+  limitPrice: z.number().finite(), // + credit, − debit, per unit
+  thesis: z.string().max(5000).nullable().optional(),
+  targetPrice: z.number().finite().nullable().optional(),
+  stopPrice: z.number().finite().nullable().optional(),
+  spotAtPlan: z.number().finite().nullable().optional(),
+  sectorEtf: z.string().regex(/^[A-Z]{2,5}$/).nullable().optional(),
+  sectorBias: z.enum(["BULLISH", "BEARISH", "NEUTRAL"]).nullable().optional(),
+});
+export const tradePlanPatchSchema = tradePlanSchema.omit({ symbol: true }).partial();
 
 // ─── Research Idea ──────────────────────────────────────────
 export const researchIdeaSchema = z.object({
@@ -282,17 +323,31 @@ export const fundamentalChatPostSchema = z.object({
 });
 
 // ─── Core Premium Bucket ────────────────────────────────────
-export const corePlanSchema = z.object({
-  mode: z.enum(CORE_PLAN_MODES),
+export const coreSettingsSchema = z.object({
+  core: z.boolean(),
+  status: z.enum(["ACTIVE", "EXITING"]).optional(),
   shareGoal: z.number().int().positive().nullable().optional(),
-  modeAfterGoal: z.enum(CORE_PLAN_MODES).default("INCOME"),
-  reinvestThresholdShares: z.number().int().min(1).default(1),
+  goalPct: z.number().positive().max(100).nullable().optional(),
+  countFrom: z.string().date().nullable().optional(),
 });
 
-export const coreReinvestSchema = z.object({
-  shares: z.number().positive(),
-  price: z.number().positive(),
-  fees: z.number().min(0).default(0),
-  occurredAt: z.string().datetime(),
-  signalId: z.string().optional(),
+export const coreAddSchema = z.object({
+  symbol: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .transform((s) => s.replace(/^\$/, ""))
+    .pipe(z.string().regex(/^[A-Z.]{1,10}$/, "Enter a ticker, e.g. KO")),
 });
+
+export const coreSpendSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("PAY_FOR_LOT"),
+    lotId: z.string().min(1),
+    amount: z.number().positive().optional(),
+    /** underlyingId → dollars; omitted = oldest premium first. */
+    split: z.record(z.string(), z.number().min(0)).optional(),
+  }),
+  z.object({ action: z.literal("TAKE_AS_CASH"), underlyingId: z.string().min(1), amount: z.number().positive() }),
+]);
+

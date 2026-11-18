@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Card, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge, wheelCategoryBadgeVariant } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -22,9 +22,16 @@ import {
   BarChart3,
   ChevronDown,
   ChevronRight,
+  Receipt,
+  LineChart,
+  Flag,
+  StickyNote,
+  Crosshair,
 } from "lucide-react";
 import Link from "next/link";
 import { JournalCsvImport } from "@/components/JournalCsvImport";
+import { STRATEGY_TYPE_LABELS } from "@/lib/journal/labels";
+import { PlanFromTicket } from "@/components/journal/PlanFromTicket";
 
 interface JournalTrade {
   id: string;
@@ -51,22 +58,48 @@ interface JournalTrade {
   nrop?: number | null;
   strategyGroupId?: string | null;
   strategyType?: string | null;
+  /** Shared by a multi-leg trade's legs; its page is /journal/[tradeKey]. */
+  tradeKey: string;
+  /** Which screenshot spots are filled, and how many notes. */
+  media?: { kinds: string[]; notes: number };
 }
 
-const STRATEGY_TYPE_LABELS: Record<string, string> = {
-  BULL_PUT_SPREAD: "Bull Put Spread",
-  BEAR_CALL_SPREAD: "Bear Call Spread",
-  BULL_CALL_SPREAD: "Bull Call Spread",
-  BEAR_PUT_SPREAD: "Bear Put Spread",
-  IRON_CONDOR: "Iron Condor",
-  IRON_BUTTERFLY: "Iron Butterfly",
-  SHORT_STRANGLE: "Short Strangle",
-  TIME_SPREAD: "Time Spread",
-  COVERED_CALL: "Covered Call",
-  SHORT_PUT: "Short Put",
-  LEAP_CALL: "LEAP Call",
-  LEAP_PUT: "LEAP Put",
-};
+interface PlanCard {
+  id: string;
+  symbol: string;
+  status: "DRAFT" | "FILLED" | "NOT_TAKEN" | "EXPIRED";
+  strategyType: string | null;
+  legs: { side: string; ratio: number; strike: number; callPut: string; expiration: string }[];
+  quantity: number;
+  limitPrice: number;
+  createdAt: string;
+  media?: { kinds: string[]; notes: number };
+  suggestion?: { instanceIds?: string[] } | null;
+}
+
+/** Icons for a trade's screenshots and notes, filled when present. A closed trade missing its exit chart shows that one in amber. */
+function MediaBadges({ media, closed }: { media?: { kinds: string[]; notes: number }; closed: boolean }) {
+  const has = (k: string) => media?.kinds.includes(k) ?? false;
+  const spot = (k: string, Icon: typeof Receipt, label: string, nudge = false) => (
+    <span
+      title={has(k) ? label : nudge ? `${label}: missing` : `${label}: none yet`}
+      className={has(k) ? "text-accent" : nudge ? "text-warning" : "text-muted/40"}
+    >
+      <Icon className="h-3.5 w-3.5" />
+    </span>
+  );
+  return (
+    <span className="flex items-center gap-1.5" aria-label="Screenshots and notes">
+      {spot("ORDER_ENTRY", Receipt, "Order entry")}
+      {spot("ENTRY_CHART", LineChart, "Chart at entry")}
+      {spot("EXIT_CHART", Flag, "Chart at exit", closed)}
+      <span title={`${media?.notes ?? 0} notes`} className={`flex items-center gap-0.5 text-[11px] ${media?.notes ? "text-accent" : "text-muted/40"}`}>
+        <StickyNote className="h-3.5 w-3.5" />
+        {media?.notes ? media.notes : null}
+      </span>
+    </span>
+  );
+}
 
 interface UnderlyingOption {
   id: string;
@@ -120,6 +153,8 @@ interface StrategyInsightRow {
   winRate: number;
   totalPnl: number;
   avgPnl: number;
+  rolledTrades?: number;
+  totalRolls?: number;
 }
 
 interface StrategyInsightsData {
@@ -159,8 +194,24 @@ function deriveEntryType(trade: JournalTrade): JournalEntryType {
 
 export default function JournalPage() {
   const params = useParams();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const accountId = params.id as string;
+  const tradeHref = (t: JournalTrade) => `/accounts/${accountId}/journal/${encodeURIComponent(t.tradeKey)}`;
+
+  // Trade plans from the Trading Desk that haven't filled (drafts, plus not-taken/expired for review).
+  const [plans, setPlans] = useState<PlanCard[]>([]);
+  const [showClosedPlans, setShowClosedPlans] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  useEffect(() => {
+    fetch(`/api/accounts/${accountId}/plans`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: PlanCard[]) => setPlans(list.filter((p) => p.status !== "FILLED")))
+      .catch(() => {});
+  }, [accountId]);
+
+  // Set when an edit closes a trade: offer to add the closing chart.
+  const [closedNudge, setClosedNudge] = useState<JournalTrade | null>(null);
   const [trades, setTrades] = useState<JournalTrade[]>([]);
   const [loading, setLoading] = useState(true);
   const [underlyings, setUnderlyings] = useState<UnderlyingOption[]>([]);
@@ -267,6 +318,16 @@ export default function JournalPage() {
     fetchTrades();
     fetchUnderlyings();
   }, [accountId]);
+
+  // ?edit=<tradeId> (the Edit button on a trade's page) opens that trade's edit form once trades load.
+  const editFromUrl = searchParams.get("edit");
+  useEffect(() => {
+    if (!editFromUrl || loading) return;
+    const trade = trades.find((t) => t.id === editFromUrl);
+    if (trade) openEditModal(trade);
+    router.replace(`/accounts/${accountId}/journal`, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editFromUrl, loading, trades]);
 
   // Apply ?symbol= from URL (e.g. after adding a trade) once we can resolve it
   const symbolFromUrl = searchParams.get("symbol");
@@ -398,6 +459,11 @@ export default function JournalPage() {
         setSubmitting(false);
         return;
       }
+      // An edit that gives an open trade its exit closes it: offer the closing chart.
+      const before = isEdit ? trades.find((t) => t.id === editingTradeId) : undefined;
+      if (before && before.exitPrice == null && before.exitDateTime == null && (form.exitPrice || form.exitDateTime)) {
+        setClosedNudge(before);
+      }
       setModalMode(null);
       fetchTrades();
     } catch {
@@ -496,6 +562,10 @@ export default function JournalPage() {
           </div>
         </div>
         <div className="flex gap-2">
+          <Button variant="secondary" size="sm" onClick={() => setPlanning(true)}>
+            <Crosshair className="w-4 h-4" />
+            Plan a trade
+          </Button>
           <Link href={`/accounts/${accountId}/add/stock`}>
             <Button variant="secondary" size="sm">
               <PlusCircle className="w-4 h-4" />
@@ -913,7 +983,7 @@ export default function JournalPage() {
                 <div className="grid grid-cols-3 gap-3">
                   <div className="rounded-lg bg-background p-3">
                     <p className="text-lg font-bold">{strategyInsights.summary.totalStrategies}</p>
-                    <p className="text-xs text-muted">Total Strategies</p>
+                    <p className="text-xs text-muted">Trades (rolls count as one)</p>
                   </div>
                   <div className="rounded-lg bg-background p-3">
                     <p className={`text-lg font-bold ${strategyInsights.summary.totalPnl >= 0 ? "text-success" : "text-danger"}`}>
@@ -942,6 +1012,7 @@ export default function JournalPage() {
                         <th className="py-2 px-3 text-right font-medium">Avg P/L</th>
                         <th className="py-2 px-3 text-right font-medium">Total P/L</th>
                         <th className="py-2 px-3 text-right font-medium">W / L</th>
+                        <th className="py-2 px-3 text-right font-medium">Rolled</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -994,10 +1065,23 @@ export default function JournalPage() {
                             {" / "}
                             <span className="text-danger">{row.losers}L</span>
                           </td>
+                          <td className="py-2 px-3 text-right text-xs text-muted">
+                            {row.rolledTrades ? (
+                              <span title="Trades rolled at least once · total rolls">
+                                {row.rolledTrades} · {row.totalRolls} roll{row.totalRolls === 1 ? "" : "s"}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
+                  <p className="text-[11px] text-muted mt-2 px-3">
+                    A trade runs from first open to final close. Legs opened together, condors legged in as two spreads,
+                    and rolls all count as one trade, with P/L summed across every leg.
+                  </p>
                 </div>
               </>
             )}
@@ -1019,6 +1103,73 @@ export default function JournalPage() {
             ]}
             className="w-[180px]"
           />
+        </div>
+      )}
+
+      {planning && <PlanFromTicket accountId={accountId} onClose={() => setPlanning(false)} />}
+
+      {plans.length > 0 && (
+        <section className="space-y-2" aria-label="Planned trades">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              <Crosshair className="h-4 w-4 text-accent" /> Planned
+            </h2>
+            {plans.some((p) => p.status !== "DRAFT") && (
+              <button type="button" onClick={() => setShowClosedPlans((v) => !v)} className="text-xs text-muted hover:text-foreground">
+                {showClosedPlans ? "Hide" : "Show"} not taken &amp; expired ({plans.filter((p) => p.status !== "DRAFT").length})
+              </button>
+            )}
+          </div>
+          {plans
+            .filter((p) => p.status === "DRAFT" || showClosedPlans)
+            .map((p) => {
+              const draft = p.status === "DRAFT";
+              const exp = [...new Set(p.legs.map((l) => l.expiration))].sort()[0];
+              return (
+                <Card
+                  key={p.id}
+                  className={`!p-4 cursor-pointer transition-colors hover:border-accent/40 ${draft ? "border-dashed border-accent/40" : "opacity-60"}`}
+                  onClick={() => router.push(`/accounts/${accountId}/journal/${p.id}`)}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold">{p.symbol}</span>
+                      <Badge variant="core">{p.strategyType ? (STRATEGY_TYPE_LABELS[p.strategyType] ?? p.strategyType) : "Custom"}</Badge>
+                      <Badge variant={draft ? "speculation" : "default"}>{draft ? "Planned" : p.status === "EXPIRED" ? "Expired" : "Not taken"}</Badge>
+                      {draft && p.suggestion?.instanceIds?.length ? <Badge variant="core">Possible fill: confirm</Badge> : null}
+                      <MediaBadges media={p.media} closed={false} />
+                      <span className="font-mono text-xs text-muted">
+                        {p.legs.map((l) => `${l.side === "SELL" ? "−" : "+"}${l.ratio} ${l.strike}${l.callPut === "CALL" ? "C" : "P"}`).join("  ")}
+                      </span>
+                      {exp && <span className="text-xs text-muted">exp {new Date(`${exp}T12:00:00Z`).toLocaleDateString([], { month: "short", day: "numeric", timeZone: "UTC" })}</span>}
+                    </div>
+                    <div className="text-right">
+                      <div className="num text-sm font-semibold">
+                        {p.quantity} × {Math.abs(p.limitPrice).toFixed(2)}
+                      </div>
+                      <div className="text-[10px] text-muted">{p.limitPrice >= 0 ? "Credit limit" : "Debit limit"}</div>
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
+        </section>
+      )}
+
+      {closedNudge && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <span className="flex items-center gap-2">
+            <Flag className="h-4 w-4 text-warning" />
+            {closedNudge.underlying.symbol} is closed. Add the chart at exit while it&apos;s fresh.
+          </span>
+          <span className="flex items-center gap-3">
+            <Link href={tradeHref(closedNudge)} className="font-medium text-accent hover:underline">
+              Add closing chart →
+            </Link>
+            <button type="button" onClick={() => setClosedNudge(null)} className="text-muted hover:text-foreground" aria-label="Dismiss">
+              <X className="h-4 w-4" />
+            </button>
+          </span>
         </div>
       )}
 
@@ -1077,7 +1228,11 @@ export default function JournalPage() {
             const fmtDollars = (v: number) =>
               Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-            const renderTradeCard = (trade: JournalTrade) => {
+            const isClosed = (legs: JournalTrade[]) => legs.every((l) => l.exitPrice != null || l.exitDateTime != null);
+            const open = (t: JournalTrade) => router.push(tradeHref(t));
+
+            /** A leg inside a group card shares the group's page and badges, so `inGroup` leaves the badges off. */
+            const renderTradeCard = (trade: JournalTrade, inGroup = false) => {
               const isShort = trade.longShort === "SHORT";
               const isOption = !!trade.callPut;
               const qty = trade.quantity ? parseFloat(trade.quantity) : 1;
@@ -1108,11 +1263,12 @@ export default function JournalPage() {
                   : null;
 
               return (
-                <Card key={trade.id} className="!p-4">
+                <Card key={trade.id} className="!p-4 cursor-pointer transition-colors hover:border-accent/40" onClick={() => open(trade)}>
                   <div className="flex items-start justify-between">
                     <div className="space-y-1.5 flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold">{trade.underlying.symbol}</span>
+                        {!inGroup && <MediaBadges media={trade.media} closed={isClosed([trade])} />}
                         {trade.strike && (
                           <span className="text-muted text-sm">
                             ${parseFloat(trade.strike).toFixed(2)} {trade.callPut}
@@ -1208,7 +1364,10 @@ export default function JournalPage() {
                       ) : null}
                       <button
                         type="button"
-                        onClick={() => openEditModal(trade)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditModal(trade);
+                        }}
                         className="p-1.5 rounded-lg text-muted hover:text-foreground hover:bg-card-hover transition-colors"
                         aria-label="Edit entry"
                       >
@@ -1216,7 +1375,10 @@ export default function JournalPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setDeleteTarget(trade)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTarget(trade);
+                        }}
                         className="p-1.5 rounded-lg text-muted hover:text-danger hover:bg-card-hover transition-colors"
                         aria-label="Delete entry"
                       >
@@ -1245,14 +1407,20 @@ export default function JournalPage() {
                   );
                   const isGroupExpanded = expandedJournalGroupId === item.strategyGroupId;
                   return (
-                    <Card key={item.strategyGroupId} className="!p-4">
+                    <Card
+                      key={item.strategyGroupId}
+                      className="!p-4 cursor-pointer transition-colors hover:border-accent/40"
+                      onClick={() => open(item.trades[0])}
+                    >
                       <div className="flex items-start justify-between">
                         <div className="flex items-center gap-2 flex-1 min-w-0">
                           <button
                             type="button"
-                            onClick={() =>
-                              setExpandedJournalGroupId(isGroupExpanded ? null : item.strategyGroupId)
-                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setExpandedJournalGroupId(isGroupExpanded ? null : item.strategyGroupId);
+                            }}
+                            aria-label={isGroupExpanded ? "Hide legs" : "Show legs"}
                             className="p-0.5 rounded text-muted hover:text-foreground"
                           >
                             {isGroupExpanded ? (
@@ -1264,6 +1432,7 @@ export default function JournalPage() {
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-semibold">{symbol}</span>
                             <Badge variant="core">{label}</Badge>
+                            <MediaBadges media={item.trades[0]?.media} closed={isClosed(item.trades)} />
                             {item.trades[0]?.effectiveWheelCategory && (
                               <Badge variant={wheelCategoryBadgeVariant(item.trades[0].effectiveWheelCategory)}>
                                 {item.trades[0].effectiveWheelCategory.split("_").join(" ")}
@@ -1278,14 +1447,14 @@ export default function JournalPage() {
                         </div>
                         <div className="flex flex-col items-end text-right">
                           <span className={netCredit >= 0 ? "text-success font-semibold" : "text-danger font-semibold"}>
-                            {netCredit >= 0 ? "+" : ""}${fmtDollars(netCredit)}
+                            {netCredit >= 0 ? "+" : "-"}${fmtDollars(netCredit)}
                           </span>
-                          <span className="text-[10px] text-muted">Net credit</span>
+                          <span className="text-[10px] text-muted">{netCredit >= 0 ? "Net credit" : "Net debit"}</span>
                         </div>
                       </div>
                       {isGroupExpanded && (
                         <div className="mt-4 pl-6 space-y-3 border-l-2 border-border">
-                          {item.trades.map((leg) => renderTradeCard(leg))}
+                          {item.trades.map((leg) => renderTradeCard(leg, true))}
                         </div>
                       )}
                     </Card>

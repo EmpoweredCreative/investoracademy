@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 
-import { inferStrategy, parseOccSymbol } from "../sync";
+import { groupLegs, inferStrategy, parseOccSymbol } from "../sync";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 
 describe("parseOccSymbol", () => {
@@ -62,5 +62,34 @@ describe("token encryption", () => {
     const parts = enc.split(".");
     parts[3] = Buffer.from("tampered").toString("base64url");
     expect(() => decryptSecret(parts.join("."))).toThrow();
+  });
+});
+
+describe("groupLegs", () => {
+  const t = Date.parse("2026-10-05T18:01:36Z");
+  const leg = (id: string, callPut: "PUT" | "CALL", strike: number, short: boolean, quantity = 2, openedAt = t) => ({
+    id, underlyingId: "u", callPut, strike, short, quantity, openedAt, expiration: new Date("2026-11-20"),
+  });
+
+  it("pairs a put credit spread sent as two transactions", () => {
+    expect(groupLegs([leg("s", "PUT", 210, true, 4), leg("l", "PUT", 205, false, 4, t + 500)])).toEqual([
+      { ids: ["s", "l"], strategyType: "BULL_PUT_SPREAD" },
+    ]);
+  });
+
+  it("finds an iron condor from four legs", () => {
+    const g = groupLegs([leg("a", "CALL", 3150, true), leg("b", "CALL", 3200, false), leg("c", "PUT", 2550, true), leg("d", "PUT", 2500, false)]);
+    expect(g).toHaveLength(1);
+    expect(g[0].strategyType).toBe("IRON_CONDOR");
+  });
+
+  it("keeps two same-second orders of different size apart", () => {
+    const g = groupLegs([leg("s4", "PUT", 210, true, 4), leg("l4", "PUT", 205, false, 4), leg("s1", "PUT", 210, true, 1), leg("l1", "PUT", 205, false, 1)]);
+    expect(g.map((x) => x.ids.sort())).toEqual([["l4", "s4"], ["l1", "s1"]]);
+  });
+
+  it("leaves lone covered calls and far-apart trades ungrouped", () => {
+    expect(groupLegs([leg("c1", "CALL", 16, true, 1), leg("c2", "CALL", 16, true, 1)])).toEqual([]);
+    expect(groupLegs([leg("s", "PUT", 210, true), leg("l", "PUT", 205, false, 2, t + 60_000)])).toEqual([]);
   });
 });

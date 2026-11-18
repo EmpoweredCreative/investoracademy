@@ -18,12 +18,10 @@ interface Account {
   id: string;
   name: string;
   mode: string;
-  defaultPolicy: string | null;
   notes: string | null;
   archivedAt: string | null;
   _count: {
     strategyInstances: number;
-    reinvestSignals: number;
   };
 }
 
@@ -47,7 +45,6 @@ export default function AccountsPage() {
   // Form state
   const [name, setName] = useState("");
   const [mode, setMode] = useState("SIMULATED");
-  const [policy, setPolicy] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
 
@@ -115,7 +112,6 @@ export default function AccountsPage() {
         body: JSON.stringify({
           name,
           mode,
-          defaultPolicy: policy || null,
           notes: notes || undefined,
         }),
       });
@@ -184,17 +180,6 @@ export default function AccountsPage() {
                 ]}
               />
             </div>
-            <Select
-              label="Account Strategy"
-              value={policy}
-              onChange={(e) => setPolicy(e.target.value)}
-              options={[
-                { value: "", label: "None (set per stock)" },
-                { value: "CASHFLOW", label: "Cashflow" },
-                { value: "BASIS_REDUCTION", label: "Basis Reduction" },
-                { value: "REINVEST_ON_CLOSE", label: "Reinvest on Close" },
-              ]}
-            />
             <Input
               label="Notes (optional)"
               value={notes}
@@ -233,9 +218,6 @@ export default function AccountsPage() {
                         {account.mode === "SIMULATED" ? "Simulated" : "Live"}
                       </Badge>
                     </div>
-                    <CardDescription>
-                      Strategy: {account.defaultPolicy ? account.defaultPolicy.split("_").join(" ") : "None"}
-                    </CardDescription>
                   </CardHeader>
                   <div className="flex items-center text-sm text-accent group-hover:text-accent-hover">
                     Open {toolLabel} <ArrowRight className="w-4 h-4 ml-1" />
@@ -288,13 +270,9 @@ export default function AccountsPage() {
                         </button>
                       </div>
                     </div>
-                    <CardDescription>
-                      Strategy: {account.defaultPolicy ? account.defaultPolicy.split("_").join(" ") : "None"}
-                    </CardDescription>
                   </CardHeader>
                   <div className="flex items-center gap-4 text-sm text-muted">
                     <span>{account._count.strategyInstances} instances</span>
-                    <span>{account._count.reinvestSignals} signals</span>
                   </div>
                   <Link href={`/accounts/${account.id}`}>
                     <div className="flex items-center text-sm text-accent group-hover:text-accent-hover mt-3">
@@ -377,13 +355,9 @@ export default function AccountsPage() {
                               <CardTitle>{account.name}</CardTitle>
                               <Badge variant="default">Archived</Badge>
                             </div>
-                            <CardDescription>
-                              Strategy: {account.defaultPolicy ? account.defaultPolicy.split("_").join(" ") : "None"}
-                            </CardDescription>
                           </CardHeader>
                           <div className="flex items-center gap-4 text-sm text-muted">
                             <span>{account._count.strategyInstances} instances</span>
-                            <span>{account._count.reinvestSignals} signals</span>
                           </div>
                           {daysRemaining !== null && (
                             <p className="text-xs text-warning mt-2">

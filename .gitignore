@@ -7,3 +7,6 @@ node_modules
 
 # Build output
 .next/
+
+# local HTTPS dev certificates (next dev --experimental-https)
+/certificates

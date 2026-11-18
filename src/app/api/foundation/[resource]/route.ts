@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth, handleApiError } from "@/lib/api-helpers";
-import { assertOwnDebt, resourceOr404 } from "@/lib/foundation/resources";
+import { assertOwnDebt, resourceOr404, RESOURCES } from "@/lib/foundation/resources";
+import { recordManualReading } from "@/lib/foundation/debtReadings";
 import { toData } from "@/lib/foundation/store";
 
 type Params = { params: Promise<{ resource: string }> };
@@ -28,6 +29,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
     if (typeof input.securesDebtId === "string") await assertOwnDebt(userId, input.securesDebtId);
     const row = await r.model.create({ data: { userId, ...toData(input) } });
+    if (r === RESOURCES.debts) await recordManualReading(row);
     return NextResponse.json({ item: r.serialize(row as never) }, { status: 201 });
   } catch (error) {
     return handleApiError(error);

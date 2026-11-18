@@ -33,7 +33,9 @@
   color-scheme: light;
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+/* A card that is always dark (terminal-style charts), in either theme */
+.force-dark {
   --bg: #08080d;
   --fg: #f0f0f5;
   --card: #111119;
@@ -69,6 +71,45 @@
 .text-series-4 { color: var(--series-4); }
 .text-series-5 { color: var(--series-5); }
 .text-series-6 { color: var(--series-6); }
+
+/*
+ * Portfolio pie, all from the logo: Core investments in the ribbon blues
+ * (index = deep blue, growth = cyan, dividend = the arrow's mid green),
+ * Speculation in the W's navy (its trades are shades of it), Cash in the
+ * arrow-tip green. Each mode's steps are validated against every pair of
+ * wedges that can touch (CVD ΔE ≥ 8, normal-vision ΔE ≥ 15). The navy sits
+ * outside the lightness band on purpose: it's the brand ink, 13:1 on the card.
+ */
+:root {
+  --pie-core: #1f89b9;
+  --pie-index: #1a5a94;
+  --pie-growth: #2bb0d2;
+  --pie-dividend: #16876a;
+  --pie-spec: #1f3147;
+  --pie-cash: #59cb72;
+  /* Shade ramps: deepest end for a style's shades, slate end for Speculation's trades. */
+  --pie-ink: #0b1a2e;
+  --pie-spec-far: #9aa9bd;
+}
+/* Dark: same hues lifted for the dark card; the navy becomes a light slate so it stays visible. */
+:root[data-theme="dark"] {
+  --pie-core: #2588b8;
+  --pie-index: #2f62c0;
+  --pie-growth: #2ea2cc;
+  --pie-dividend: #027858;
+  --pie-spec: #b4c0d0;
+  --pie-cash: #3fac5a;
+  --pie-ink: #0b1a2e;
+  --pie-spec-far: #5b6b82;
+}
+.text-pie-core { color: var(--pie-core); }
+.text-pie-index { color: var(--pie-index); }
+.text-pie-growth { color: var(--pie-growth); }
+.text-pie-dividend { color: var(--pie-dividend); }
+.text-pie-spec { color: var(--pie-spec); }
+.text-pie-cash { color: var(--pie-cash); }
+.text-pie-ink { color: var(--pie-ink); }
+.text-pie-spec-far { color: var(--pie-spec-far); }
 
 @theme inline {
   --color-background: var(--bg);
@@ -211,13 +252,55 @@ body {
   to { opacity: 1; transform: scaleY(1); }
 }
 .seg-on { transform-origin: bottom; animation: seg-on 0.4s ease-out both; animation-delay: var(--d, 0ms); }
+/* Cost basis chart: left-to-right reveal, fades, halo on today's marker */
+@keyframes basis-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+/* Line drawn with pathLength=1 so the dash covers it exactly. */
+.basis-draw {
+  stroke-dasharray: 1;
+  animation: basis-draw var(--draw, 1400ms) cubic-bezier(0.45, 0.05, 0.25, 1) 200ms both;
+}
+@keyframes basis-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.basis-fade { animation: basis-fade 0.6s ease-out both; animation-delay: var(--d, 0ms); }
+@keyframes basis-halo {
+  0% { r: 5; opacity: 0.45; }
+  80%, 100% { r: 14; opacity: 0; }
+}
+.basis-halo { animation: basis-halo 2.2s ease-out infinite; animation-delay: 1.8s; opacity: 0; }
+.flow-dash-slow { stroke-dasharray: 4 4; animation: flow-dash 2.4s linear infinite; }
+/* Portfolio pie: wedges sweep in on load; a category's stocks fan out when it opens */
+@keyframes pie-wedge {
+  from { opacity: 0; transform: scale(0.82) rotate(-24deg); }
+  to { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+.pie-wedge {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: pie-wedge 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 55ms);
+}
+@keyframes pie-fan {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+.pie-fan {
+  transform-box: view-box;
+  animation: pie-fan 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(420ms + var(--i, 0) * 70ms);
+}
 .tilt { transform-style: preserve-3d; transition: transform 0.15s ease-out; will-change: transform; }
 .tilt-depth { transform: translateZ(28px); }
 .lift:hover { transform: translateY(-2px); box-shadow: 0 10px 30px -14px rgb(20 20 30 / 0.25); }
 
 @media (prefers-reduced-motion: reduce) {
   .flash-up, .flash-down, .ticker-track, .live-ping, .slide-in, .rise-in, .sweep, .flow-dash,
-  .grow-y, .grow-x, .glow-drift, .pulse-ring, .flip-in, .pop, .seg-on {
+  .grow-y, .grow-x, .glow-drift, .pulse-ring, .flip-in, .pop, .seg-on,
+  .basis-draw, .basis-fade, .basis-halo, .flow-dash-slow, .pie-wedge, .pie-fan {
     animation: none !important;
   }
   .lift:hover { transform: none; }

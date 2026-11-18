@@ -21,6 +21,7 @@ interface History {
   configured: boolean;
   series: Series[];
   curve: Curve[];
+  unavailable?: string | null;
 }
 
 /** Charts shown as small multiples, in reading order. */
@@ -53,6 +54,7 @@ export default function EconomyPage() {
   const byKey = new Map(history?.series.map((s) => [s.key, s]) ?? []);
   const r = macro?.readings ?? {};
   const notConfigured = macro?.configured === false || history?.configured === false;
+  const outage = history?.unavailable ?? macro?.unavailable ?? null;
 
   return (
     <div className="space-y-6">
@@ -72,6 +74,12 @@ export default function EconomyPage() {
             fred.stlouisfed.org
           </a>
           . Live yields and FOMC dates still show below.
+        </div>
+      )}
+
+      {outage && (
+        <div className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm">
+          {outage} Live Treasury yields and the release calendar below still work.
         </div>
       )}
 

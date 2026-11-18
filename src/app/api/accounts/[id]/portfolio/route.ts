@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireAuth, handleApiError } from "@/lib/api-helpers";
 import { calculateOptionRiskByCategory } from "@/lib/services/wheelCalculator";
-import { POLICY_TO_MODE } from "@/lib/services/premiumSettlement";
 import { z } from "zod";
 
 /**
@@ -68,9 +67,11 @@ export async function GET(
 
     const positions = underlyings
       .filter((u) => {
+        // What you hold now: shares, or an option still open. Closed history lives in the Journal
+        // (a held symbol's past options still show when its row is expanded).
         const hasStock = u.stockLots.length > 0;
-        const hasOptions = (u.strategyInstances ?? []).length > 0;
-        return hasStock || hasOptions;
+        const hasOpenOption = (u.strategyInstances ?? []).some((i) => i.status === "OPEN");
+        return hasStock || hasOpenOption;
       })
       .map((u) => {
         let totalShares = 0;
@@ -228,7 +229,6 @@ export async function GET(
         return {
           underlyingId: u.id,
           symbol: u.symbol,
-          premiumPolicy: u.premiumPolicy,
           shares: parseFloat(totalShares.toFixed(4)),
           avgCostPerShare: parseFloat(avgCostPerShare.toFixed(4)),
           adjustedCostPerShare: parseFloat(adjustedCostPerShare.toFixed(4)),
@@ -276,7 +276,6 @@ export async function GET(
 const updateUnderlyingSchema = z.object({
   underlyingId: z.string().min(1),
   currentPrice: z.number().positive().optional(),
-  premiumPolicy: z.enum(["CASHFLOW", "BASIS_REDUCTION", "REINVEST_ON_CLOSE"]).nullable().optional(),
 });
 
 /**
@@ -358,26 +357,16 @@ export async function PATCH(
 
     const updateData: Record<string, unknown> = {};
     if (data.currentPrice !== undefined) updateData.currentPrice = data.currentPrice;
-    if (data.premiumPolicy !== undefined) updateData.premiumPolicy = data.premiumPolicy;
 
     const updated = await prisma.underlying.update({
       where: { id: data.underlyingId },
       data: updateData,
     });
 
-    // Keep an existing core plan in step with the portfolio's policy dropdown.
-    if (data.premiumPolicy) {
-      await prisma.corePlan.updateMany({
-        where: { underlyingId: data.underlyingId },
-        data: { mode: POLICY_TO_MODE[data.premiumPolicy] },
-      });
-    }
-
     return NextResponse.json({
       underlyingId: updated.id,
       symbol: updated.symbol,
       currentPrice: updated.currentPrice ? parseFloat(updated.currentPrice.toString()) : null,
-      premiumPolicy: updated.premiumPolicy,
     });
   } catch (error) {
     return handleApiError(error);

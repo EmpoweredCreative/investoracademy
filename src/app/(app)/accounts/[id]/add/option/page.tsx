@@ -146,7 +146,6 @@ export default function OptionEntryPage() {
   );
   const [exitPrice, setExitPrice] = useState("");
   const [exitDateTime, setExitDateTime] = useState("");
-  const [premiumPolicy, setPremiumPolicy] = useState("");
   const [wheelCategory, setWheelCategory] = useState("CORE");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
@@ -198,7 +197,6 @@ export default function OptionEntryPage() {
         })(),
         buyingPowerEffect: bpe.trim() && !Number.isNaN(parseFloat(bpe)) ? parseFloat(bpe) : undefined,
         occurredAt: new Date(occurredAt).toISOString(),
-        premiumPolicyOverride: premiumPolicy || undefined,
         wheelCategoryOverride: wheelCategory || undefined,
         notes: notes || undefined,
         exitPrice: exitPrice ? parseFloat(exitPrice) : undefined,
@@ -452,17 +450,6 @@ export default function OptionEntryPage() {
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <Select
-              label="Premium Policy Override"
-              value={premiumPolicy}
-              onChange={(e) => setPremiumPolicy(e.target.value)}
-              options={[
-                { value: "", label: "Use default" },
-                { value: "CASHFLOW", label: "Cashflow" },
-                { value: "BASIS_REDUCTION", label: "Basis Reduction" },
-                { value: "REINVEST_ON_CLOSE", label: "Reinvest on Close" },
-              ]}
-            />
             <Select
               label="Wheel Category"
               value={wheelCategory}

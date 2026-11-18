@@ -7,6 +7,7 @@ import { CriteriaEditor } from "@/components/fundamentals/CriteriaEditor";
 import { FinvizConnect } from "@/components/research/FinvizConnect";
 import { ProfileSettings } from "@/components/foundation/ProfileSettings";
 import { AdvisorKeySettings } from "@/components/foundation/AdvisorKeySettings";
+import { BankConnect } from "@/components/foundation/BankConnect";
 
 export default function SettingsPage() {
   return (
@@ -87,6 +88,13 @@ export default function SettingsPage() {
             </div>
             <span className="text-xs text-accent">Manage connection →</span>
           </Link>
+          <div id="banks" className="space-y-2 p-3 rounded-lg bg-background border border-border">
+            <div>
+              <p className="text-sm font-medium">Banks &amp; loans (SimpleFIN)</p>
+              <p className="text-xs text-muted">Keeps Foundation debt balances and payments up to date from your lenders</p>
+            </div>
+            <BankConnect />
+          </div>
           <div className="space-y-2 p-3 rounded-lg bg-background border border-border">
             <div>
               <p className="text-sm font-medium">Finviz Elite</p>

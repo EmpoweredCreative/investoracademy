@@ -275,11 +275,27 @@ function StatDetail({ stat: s, sample, onClose }: { stat: Stat; sample: boolean;
           </div>
         )}
       />
+      {s.breakdown && s.breakdown.length > 0 && !sample && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {s.breakdown.map((a) => (
+            <div key={a.id} className="rounded-xl border border-border bg-background px-3 py-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-sm font-medium">{a.name}</span>
+                <span className="num font-semibold">{a.roi == null ? "—" : `${(a.roi * 100).toFixed(2)}%`}</span>
+              </div>
+              <p className="text-[11px] text-muted num">
+                ${Math.round(a.income).toLocaleString()} on ${Math.round(a.capital).toLocaleString()}
+                {a.estimated ? " · value estimated" : ""}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
       {sample && <p className="text-[11px] text-muted">Sample data. Your own history builds month by month.</p>}
       {s.estimated && !sample && (
         <p className="text-[11px] text-muted">
           {s.key === "roi"
-            ? "Some buying power is estimated with standard margin rules. Link Schwab or enter the buying power effect on trades for exact numbers."
+            ? "Account value for some months is estimated from today's value minus deposits since. Each sync records the value going into the month, so this firms up from here. Choose which accounts count on each account's page."
             : s.key === "interest"
               ? "Projected from your current balances, rates and payments."
               : "Estimated from your scheduled payments until a full month of balance history is saved."}

@@ -100,6 +100,24 @@ export class FredNotConfiguredError extends Error {
 
 export const fredConfigured = () => Boolean(process.env.FRED_API_KEY);
 
+/** FRED answered, but not with data (e.g. its "Site Maintenance" page): the service is down, not our key. */
+export class FredUnavailableError extends Error {
+  constructor(public maintenance: boolean) {
+    super(maintenance ? "FRED (St. Louis Fed) is down for maintenance" : "FRED returned something other than data");
+  }
+}
+
+// When FRED last failed that way; cleared on the next good answer. Routes report it so pages can say why data is missing.
+let outageSince: number | null = null;
+const OUTAGE_REPORT_MS = 15 * 60_000;
+
+/** A message for the page while FRED is down (seen in the last 15 minutes), else null. */
+export function fredOutage(): string | null {
+  return outageSince && Date.now() - outageSince < OUTAGE_REPORT_MS
+    ? "FRED, the St. Louis Fed's data service, is down for maintenance right now. Inflation, jobs and Fed data will fill in on their own once it's back."
+    : null;
+}
+
 const seriesCache = new Map<string, { at: number; points: Point[] }>();
 let calendarCache: { at: number; events: CalendarEvent[] } | null = null;
 
@@ -109,7 +127,15 @@ export async function fred<T>(path: string, params: Record<string, string>): Pro
   const qs = new URLSearchParams({ ...params, api_key: key, file_type: "json" });
   const res = await fetch(`${BASE}/${path}?${qs}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`FRED ${path} ${res.status}`);
-  return res.json() as Promise<T>;
+  const body = await res.text();
+  try {
+    const json = JSON.parse(body) as T;
+    outageSince = null;
+    return json;
+  } catch {
+    outageSince ??= Date.now();
+    throw new FredUnavailableError(/maintenance/i.test(body));
+  }
 }
 
 const isoDaysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);

@@ -1,7 +1,11 @@
 import { CallPut, LedgerType, Prisma, StrategyType } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { consumeStockLots, createStockLot } from "@/lib/services/fifoLots";
+import { checkGoals, recordNewDividends, suggestAfterSync } from "@/lib/core/service";
+import { shapeOverride } from "@/lib/core/wheelEligible";
 import { settleOptionInstance } from "@/lib/services/premiumSettlement";
+import { inferStrategy } from "@/lib/journal/strategy";
+import { linkTradePlans } from "@/lib/journal/linkPlans";
 import { schwab } from "./client";
 import type { SchwabInstrument, SchwabPosition, SchwabTransaction, SchwabTransferItem } from "./types";
 
@@ -59,6 +63,11 @@ const isOption = (item: SchwabTransferItem) => !isFee(item) && item.instrument?.
 const isEquity = (item: SchwabTransferItem) =>
   !isFee(item) && (item.instrument?.assetType === "EQUITY" || item.instrument?.assetType === "COLLECTIVE_INVESTMENT");
 
+/** Schwab labels bank and sweep interest "BANK INT …" / "SCHWAB1 INT …"; dividends say "DIV" or "dividend". */
+export function isInterest(description: string) {
+  return /interest|\bINT\b/i.test(description) && !/dividend|\bDIV\b/i.test(description);
+}
+
 /** Cash amount of a trade item; Schwab's `cost` is signed (+ credit, − debit). */
 function itemCash(item: SchwabTransferItem, multiplier: number) {
   if (typeof item.cost === "number" && item.cost !== 0) return item.cost;
@@ -81,41 +90,8 @@ async function upsertUnderlying(tx: Tx, accountId: string, symbol: string, defau
   return underlying;
 }
 
-interface LegInfo {
-  callPut: CallPut;
-  strike: number;
-  short: boolean;
-}
-
-/** Best-effort strategy label from the legs opened in one order. */
-export function inferStrategy(legs: LegInfo[], expiration: Date | null, sharesHeld: number): StrategyType | null {
-  if (legs.length === 1) {
-    const [leg] = legs;
-    if (leg.short) return leg.callPut === "CALL" ? (sharesHeld >= 100 ? "COVERED_CALL" : null) : "SHORT_PUT";
-    const longDated = expiration ? expiration.getTime() - Date.now() > 270 * DAY : false;
-    if (longDated) return leg.callPut === "CALL" ? "LEAP_CALL" : "LEAP_PUT";
-    return null;
-  }
-  const puts = legs.filter((l) => l.callPut === "PUT");
-  const calls = legs.filter((l) => l.callPut === "CALL");
-  if (legs.length === 2 && puts.length === 2) {
-    const short = puts.find((l) => l.short);
-    const long = puts.find((l) => !l.short);
-    if (short && long) return short.strike > long.strike ? "BULL_PUT_SPREAD" : "BEAR_PUT_SPREAD";
-  }
-  if (legs.length === 2 && calls.length === 2) {
-    const short = calls.find((l) => l.short);
-    const long = calls.find((l) => !l.short);
-    if (short && long) return short.strike < long.strike ? "BEAR_CALL_SPREAD" : "BULL_CALL_SPREAD";
-  }
-  if (legs.length === 2 && puts.length === 1 && calls.length === 1 && legs.every((l) => l.short)) return "SHORT_STRANGLE";
-  if (legs.length === 4 && puts.length === 2 && calls.length === 2) {
-    const shortPut = puts.find((l) => l.short);
-    const shortCall = calls.find((l) => l.short);
-    if (shortPut && shortCall) return shortPut.strike === shortCall.strike ? "IRON_BUTTERFLY" : "IRON_CONDOR";
-  }
-  return null;
-}
+// inferStrategy lives in a database-free module so the browser (Trading Desk) can use it too.
+export { inferStrategy };
 
 // ─── Transactions ────────────────────────────────────────────
 
@@ -144,12 +120,18 @@ async function importTransaction(
     const type =
       t.type !== "DIVIDEND_OR_INTEREST"
         ? LedgerType.CASH_DEPOSIT
-        : /interest/i.test(desc) && !/dividend/i.test(desc)
+        : isInterest(desc)
           ? LedgerType.INTEREST
           : LedgerType.DIVIDEND;
+    // A dividend belongs to its stock (core stocks count it as wheel income).
+    const paidOn =
+      type === LedgerType.DIVIDEND && symbol
+        ? await tx.underlying.findUnique({ where: { accountId_symbol: { accountId, symbol } }, select: { id: true } })
+        : null;
     await tx.ledgerEntry.create({
       data: {
         accountId,
+        underlyingId: paidOn?.id ?? null,
         type,
         amount: new Prisma.Decimal(amount.toFixed(4)),
         occurredAt,
@@ -218,8 +200,8 @@ async function importTransaction(
             expiration: d.expiration,
             quantity: new Prisma.Decimal(qty),
             brokerSymbol,
-            // Spreads are speculation even on a core symbol.
-            wheelCategoryOverride: multiLeg ? "SPECULATION" : null,
+            // Debit spreads, condors and the like are speculation even on a core stock; credit spreads follow the stock.
+            wheelCategoryOverride: multiLeg ? shapeOverride(strategyType) : null,
           },
         });
         firstInstanceId ??= instance.id;
@@ -245,7 +227,7 @@ async function importTransaction(
             quantity: qty,
             entryPrice: item.price ?? 0,
             entryDateTime: occurredAt,
-            wheelCategoryOverride: multiLeg ? "SPECULATION" : null,
+            wheelCategoryOverride: multiLeg ? shapeOverride(strategyType) : null,
             thesisNotes: `Imported from Schwab: ${t.description ?? describe}`,
           },
         });
@@ -291,7 +273,7 @@ async function importTransaction(
       }
     } else if (isEquity(item)) {
       const cash = itemCash(item, 1);
-      await upsertUnderlying(tx, accountId, item.instrument.symbol.toUpperCase(), "CORE");
+      await upsertUnderlying(tx, accountId, item.instrument.symbol.toUpperCase(), "SPECULATION");
       await tx.ledgerEntry.create({
         data: {
           accountId,
@@ -380,7 +362,7 @@ async function reconcileEquities(tx: Tx, accountId: string, positions: SchwabPos
     const target = pos ? (pos.longQuantity ?? 0) : 0;
     let underlying = underlyings.find((u) => u.symbol.toUpperCase() === symbol);
     if (!underlying && pos) {
-      const created = await upsertUnderlying(tx, accountId, symbol, "CORE");
+      const created = await upsertUnderlying(tx, accountId, symbol, "SPECULATION");
       underlying = { ...created, stockLots: [] };
     }
     if (!underlying) continue;
@@ -491,6 +473,86 @@ async function reconcileOptions(tx: Tx, accountId: string, positions: SchwabPosi
 
 const inFlight = new Map<string, Promise<SyncResult>>();
 
+// ─── Multi-leg grouping ──────────────────────────────────────
+
+export interface OpenLeg {
+  id: string;
+  underlyingId: string;
+  callPut: CallPut;
+  strike: number;
+  short: boolean;
+  quantity: number;
+  openedAt: number; // ms
+  expiration: Date | null;
+}
+
+const SAME_ORDER_MS = 2_000;
+
+/**
+ * Schwab reports each leg of a multi-leg order as its own transaction, so
+ * spreads arrive as unrelated singles. Legs on the same underlying, opened
+ * within a couple of seconds, with the same contract count, are one order.
+ * Returns only the clusters that form a recognised multi-leg strategy.
+ */
+export function groupLegs(legs: OpenLeg[]): { ids: string[]; strategyType: StrategyType }[] {
+  const sorted = [...legs].sort((a, b) => a.openedAt - b.openedAt);
+  const clusters: OpenLeg[][] = [];
+  for (const leg of sorted) {
+    const home = clusters.find(
+      (c) =>
+        c[0].underlyingId === leg.underlyingId &&
+        c[0].quantity === leg.quantity &&
+        Math.abs(c[c.length - 1].openedAt - leg.openedAt) <= SAME_ORDER_MS
+    );
+    if (home) home.push(leg);
+    else clusters.push([leg]);
+  }
+  const out: { ids: string[]; strategyType: StrategyType }[] = [];
+  for (const c of clusters) {
+    if (c.length < 2 || !c.some((l) => l.short) || c.every((l) => l.short && l.callPut === c[0].callPut)) continue;
+    const strategyType = inferStrategy(c, c[0].expiration, 0);
+    if (strategyType) out.push({ ids: c.map((l) => l.id), strategyType });
+  }
+  return out;
+}
+
+async function groupOpenLegs(tx: Tx, accountId: string) {
+  const open = await tx.strategyInstance.findMany({
+    where: { accountId, instrumentType: "OPTION", status: "OPEN", strategyGroupId: null, brokerSymbol: { not: null } },
+    include: { ledgerEntries: { orderBy: { occurredAt: "asc" }, take: 1, select: { occurredAt: true } } },
+  });
+  const legs: OpenLeg[] = open
+    .filter((i) => i.callPut && i.strike)
+    .map((i) => ({
+      id: i.id,
+      underlyingId: i.underlyingId,
+      callPut: i.callPut!,
+      strike: i.strike!.toNumber(),
+      short: i.longShort === "SHORT",
+      quantity: i.quantity.toNumber(),
+      openedAt: (i.ledgerEntries[0]?.occurredAt ?? i.createdAt).getTime(),
+      expiration: i.expiration,
+    }));
+  for (const g of groupLegs(legs)) {
+    const wheelCategoryOverride = shapeOverride(g.strategyType);
+    const data = { strategyGroupId: `schwab-grp-${g.ids[0]}`, strategyType: g.strategyType, wheelCategoryOverride };
+    await tx.strategyInstance.updateMany({ where: { id: { in: g.ids } }, data });
+    await tx.journalTrade.updateMany({ where: { strategyInstanceId: { in: g.ids } }, data: { wheelCategoryOverride } });
+  }
+
+  // Lone short calls against shares you hold are covered calls.
+  const lots = await tx.stockLot.findMany({ where: { accountId, remaining: { gt: 0 } }, select: { underlyingId: true, remaining: true } });
+  const shares = new Map<string, number>();
+  for (const l of lots) shares.set(l.underlyingId, (shares.get(l.underlyingId) ?? 0) + l.remaining.toNumber());
+  const grouped = new Set(groupLegs(legs).flatMap((g) => g.ids));
+  for (const i of open) {
+    if (grouped.has(i.id) || i.strategyType || i.callPut !== "CALL" || i.longShort !== "SHORT") continue;
+    if ((shares.get(i.underlyingId) ?? 0) >= i.quantity.toNumber() * 100) {
+      await tx.strategyInstance.update({ where: { id: i.id }, data: { strategyType: "COVERED_CALL" } });
+    }
+  }
+}
+
 export function syncSchwabAccount(accountId: string, opts: { full?: boolean } = {}): Promise<SyncResult> {
   const running = inFlight.get(accountId);
   if (running) return running;
@@ -549,6 +611,14 @@ async function runSync(accountId: string, opts: { full?: boolean }): Promise<Syn
       async (tx) => {
         await reconcileEquities(tx, accountId, positions, result);
         await reconcileOptions(tx, accountId, positions, result);
+        // Fills that carry out a journal plan join it before loose legs get grouped.
+        await linkTradePlans(tx, accountId, userId);
+        await groupOpenLegs(tx, accountId);
+        // Core stocks: dividends count as wheel income, goals reached get a notice, and
+        // new shares get a "paid with premium?" / "mark as core?" nudge (not on a first, full-history sync).
+        await recordNewDividends(tx, accountId);
+        await checkGoals(tx, accountId, userId);
+        if (account.lastSyncedAt) await suggestAfterSync(tx, accountId, userId, account.lastSyncedAt);
         await recordBuyingPowerEffect(tx, accountId, positions);
       },
       { timeout: 60_000 }
@@ -567,7 +637,9 @@ async function runSync(accountId: string, opts: { full?: boolean }): Promise<Syn
       data: {
         cashBalance: new Prisma.Decimal(cash + (bal.moneyMarketFund ?? 0)),
         syncedNetLiq: bal.liquidationValue != null ? new Prisma.Decimal(bal.liquidationValue) : null,
-        syncedBuyingPower: bal.buyingPower != null ? new Prisma.Decimal(bal.buyingPower) : null,
+        // availableFunds is option buying power (cash not held for positions); buyingPower is the
+        // margin-inflated stock figure, which overstates what's free for an options trader.
+        syncedBuyingPower: (bal.availableFunds ?? bal.buyingPower) != null ? new Prisma.Decimal((bal.availableFunds ?? bal.buyingPower)!) : null,
         syncedDayPnl: new Prisma.Decimal(dayPnl),
         syncedOptionValue: new Prisma.Decimal(optionValue),
         brokerAccountType: sa.type,
@@ -576,6 +648,17 @@ async function runSync(accountId: string, opts: { full?: boolean }): Promise<Syn
         onboardingCompletedAt: account.onboardingCompletedAt ?? end,
       },
     });
+    // A sync in the first days of a month records what the account was worth going in (the
+    // ROI base). Later in the month the value already includes that month's gains, so skip it.
+    if (bal.liquidationValue != null && end.getUTCDate() <= 5) {
+      const month = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1));
+      await prisma.accountValueSnapshot.upsert({
+        where: { accountId_month: { accountId, month } },
+        create: { accountId, month, value: new Prisma.Decimal(bal.liquidationValue.toFixed(2)) },
+        update: {},
+      });
+    }
+
     if (account.brokerConnectionId) {
       await prisma.brokerConnection.update({
         where: { id: account.brokerConnectionId },

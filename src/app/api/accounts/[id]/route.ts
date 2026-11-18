@@ -21,7 +21,6 @@ export async function GET(
           select: {
             strategyInstances: true,
             ledgerEntries: true,
-            reinvestSignals: true,
             journalTrades: true,
             researchIdeas: true,
           },
@@ -56,11 +55,6 @@ export async function PATCH(
 
     // Build update payload, converting types as needed for Prisma
     const updateData: Record<string, unknown> = { ...data };
-
-    // Explicitly preserve null for defaultPolicy (clear account strategy)
-    if ("defaultPolicy" in data) {
-      updateData.defaultPolicy = data.defaultPolicy ?? null;
-    }
 
     if (data.onboardingCompletedAt !== undefined) {
       updateData.onboardingCompletedAt = data.onboardingCompletedAt

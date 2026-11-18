@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import type { Bucket } from "@/lib/buckets";
 import { createStockLot, consumeStockLots } from "./fifoLots";
 import { reverseSettlement, settleOptionInstance } from "./premiumSettlement";
-import { recordPremiumFundedPurchase } from "./coreBucket";
+import { payForLot } from "@/lib/core/service";
 import { adjustCashBalance } from "./cashTracker";
 import { getEnvironmentSnapshotForTrade } from "./disciplineEngine";
 
@@ -20,9 +20,8 @@ interface StockEntryInput {
   /** When recording a full round-trip: exit price (sell if entry was BUY, buy to cover if SELL). */
   exitPrice?: number;
   exitDateTime?: Date;
-  /** BUY paid for from this holding's core premium bucket (a reinvest). */
+  /** BUY paid for with core premium (oldest premium first). */
   premiumFunded?: boolean;
-  reinvestSignalId?: string;
 }
 
 interface OptionLegInput {
@@ -48,7 +47,6 @@ interface OptionEntryInput {
   buyingPowerEffect?: number;
   occurredAt: Date;
   strategyType?: string;
-  premiumPolicyOverride?: "CASHFLOW" | "BASIS_REDUCTION" | "REINVEST_ON_CLOSE";
   wheelCategoryOverride?: Bucket;
   notes?: string;
   additionalLegs?: OptionLegInput[];
@@ -110,18 +108,7 @@ export async function processStockEntry(input: StockEntryInput) {
         },
         tx
       );
-      if (input.premiumFunded) {
-        await recordPremiumFundedPurchase(tx, {
-          accountId: input.accountId,
-          underlyingId: underlying.id,
-          lotId: lot.id,
-          quantity: input.quantity,
-          price: input.price,
-          totalCost: totalAmount.plus(input.fees),
-          occurredAt: input.occurredAt,
-          reinvestSignalId: input.reinvestSignalId,
-        });
-      }
+      if (input.premiumFunded) await payForLot(tx, input.accountId, { lotId: lot.id });
     } else {
       await consumeStockLots(
         {
@@ -278,7 +265,6 @@ export async function processOptionEntry(input: OptionEntryInput) {
           strike: new Prisma.Decimal(input.strike),
           expiration: input.expiration,
           quantity: new Prisma.Decimal(input.quantity),
-          premiumPolicyOverride: input.premiumPolicyOverride || null,
           wheelCategoryOverride: input.wheelCategoryOverride || null,
           notes: input.notes,
           // The whole strategy's buying power effect lives on its first leg.
@@ -464,8 +450,7 @@ export async function processOptionEntry(input: OptionEntryInput) {
             strike: new Prisma.Decimal(leg.strike),
             expiration: input.expiration,
             quantity: new Prisma.Decimal(leg.quantity),
-            premiumPolicyOverride: input.premiumPolicyOverride || null,
-            wheelCategoryOverride: input.wheelCategoryOverride || null,
+              wheelCategoryOverride: input.wheelCategoryOverride || null,
           },
         });
 
@@ -692,11 +677,6 @@ export async function backfillJournalOptionFinancials(accountId: string) {
         // Delete old ledger entries
         await tx.ledgerEntry.deleteMany({
           where: { strategyInstanceId: trade.strategyInstanceId },
-        });
-
-        // Delete reinvest signals
-        await tx.reinvestSignal.deleteMany({
-          where: { instanceId: trade.strategyInstanceId },
         });
 
         // Unlink from journal trade first, then delete instance

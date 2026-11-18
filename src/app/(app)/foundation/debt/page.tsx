@@ -208,8 +208,17 @@ function DebtCard({
         <div className="text-right">
           <p className="num text-lg font-semibold">{fmtMoney(a.balance)}</p>
           <p className="text-[11px] text-muted">
-            {a.balanceEstimated ? `Estimated · verified ${debt.balanceAsOf}` : `as of ${debt.balanceAsOf}`}
+            {a.balanceEstimated
+              ? `Estimated · verified ${debt.balanceAsOf}`
+              : debt.bank
+                ? `From ${debt.bank.institution ?? "your bank"} · ${debt.balanceAsOf}`
+                : `as of ${debt.balanceAsOf}`}
           </p>
+          {debt.bank?.lastPayment && (
+            <p className="text-[11px] text-success">
+              Paid {fmtMoney(debt.bank.lastPayment.amount)} on {debt.bank.lastPayment.date}
+            </p>
+          )}
         </div>
       </header>
 

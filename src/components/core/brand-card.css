@@ -1,0 +1,94 @@
+/* ── Core stock cards: each card wears its company's brand hue ──
+   The card sets --brand-h / --brand-s from its logo; lightness is fixed per theme
+   so the brand color always reads against the surface. */
+.brand-card {
+  --brand: hsl(var(--brand-h, 245) var(--brand-s, 75%) 46%);
+  --brand-soft: hsl(var(--brand-h, 245) var(--brand-s, 75%) 46% / 0.1);
+  --mx: 70%;
+  --my: 0%;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
+}
+:root[data-theme="dark"] .brand-card {
+  --brand: hsl(var(--brand-h, 245) var(--brand-s, 75%) 64%);
+  --brand-soft: hsl(var(--brand-h, 245) var(--brand-s, 75%) 64% / 0.14);
+}
+.brand-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--brand) 35%, var(--color-border));
+  box-shadow: 0 12px 32px -16px color-mix(in srgb, var(--brand) 45%, transparent);
+}
+/* A soft light that follows the cursor. */
+.brand-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(420px circle at var(--mx) var(--my), var(--brand-soft), transparent 65%);
+  opacity: 0.6;
+  transition: opacity 220ms ease;
+  pointer-events: none;
+}
+.brand-card:hover::before { opacity: 1; }
+.brand-card .brand-mark {
+  position: absolute;
+  right: -48px;
+  top: -40px;
+  width: 220px;
+  height: 220px;
+  z-index: -1;
+  opacity: 0.07;
+  transform: rotate(-12deg);
+  transition: transform 600ms cubic-bezier(.2,.7,.2,1), opacity 300ms ease;
+  pointer-events: none;
+  object-fit: contain;
+}
+:root[data-theme="dark"] .brand-card .brand-mark { opacity: 0.1; }
+.brand-card:hover .brand-mark { transform: rotate(-4deg) scale(1.08); opacity: 0.12; }
+.text-brand { color: var(--brand); }
+.bg-brand { background-color: var(--brand); }
+.bg-brand-soft { background-color: var(--brand-soft); }
+.border-brand { border-color: color-mix(in srgb, var(--brand) 40%, transparent); }
+.tile-press { transition: transform 150ms ease, border-color 150ms ease, background-color 150ms ease; }
+.tile-press:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--color-border)); }
+.tile-press:active { transform: scale(0.98); }
+.tile-press[aria-expanded="true"] { border-color: var(--brand); background-color: var(--brand-soft); }
+@media (prefers-reduced-motion: reduce) {
+  .brand-card, .brand-card .brand-mark, .tile-press { transition: none; }
+  .brand-card:hover { transform: none; }
+  .brand-card:hover .brand-mark { transform: rotate(-12deg); }
+}
+
+/* The ticker as a watermark, for logos that come on a solid tile (or no logo). */
+.brand-card .brand-mark-text {
+  width: auto;
+  height: auto;
+  right: -12px;
+  top: -18px;
+  font-size: 7.5rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--brand);
+  opacity: 0.06;
+  white-space: nowrap;
+}
+:root[data-theme="dark"] .brand-card .brand-mark-text { opacity: 0.08; }
+.brand-card:hover .brand-mark-text { opacity: 0.1; }
+
+/* Wheel income by type: the reference categorical slots 1–4, validated (adjacent pairs)
+   in both modes. Light yellow and aqua sit under 3:1, so every value is also labeled. */
+.brand-card {
+  --wheel-call: #2a78d6;
+  --wheel-put: #eb6834;
+  --wheel-spread: #1baf7a;
+  --wheel-dividend: #eda100;
+}
+:root[data-theme="dark"] .brand-card {
+  --wheel-call: #3987e5;
+  --wheel-put: #d95926;
+  --wheel-spread: #199e70;
+  --wheel-dividend: #c98500;
+}

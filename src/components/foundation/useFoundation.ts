@@ -54,6 +54,8 @@ export interface Debt {
   escrowInsurance: number | null;
   pmi: number | null;
   paidOffAt: string | null;
+  /** Set when the balance syncs from a linked bank account. */
+  bank: { institution: string | null; account: string; lastPayment: { date: string; amount: number } | null } | null;
 }
 export interface BusinessExpense {
   id: string;

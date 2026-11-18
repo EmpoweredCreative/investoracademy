@@ -6,6 +6,7 @@ import { Activity, ArrowUpRight, Link2, RefreshCw, Wallet } from "lucide-react";
 import { BUCKET_COLORS, BUCKET_LABELS, BUCKET_OPTIONS, BUCKET_SHORT_LABELS, type Bucket } from "@/lib/buckets";
 import { useLive, type ActivityItem, type LiveAccount } from "@/components/live/LiveProvider";
 import { KIND_STYLE } from "@/components/live/StatusBar";
+import { PortfolioPie } from "./PortfolioPie";
 import {
   AnimatedNumber,
   DeltaChip,
@@ -153,7 +154,7 @@ export function BucketStrip({ account, accountId }: { account: LiveAccount; acco
   const hrefs: Record<Bucket, string> = {
     CORE: `/accounts/${accountId}/core`,
     SPECULATION: `/accounts/${accountId}/journal`,
-    RISK_FREE_MONEY: `/accounts/${accountId}/wheel`,
+    RISK_FREE_MONEY: `/accounts/${accountId}`,
   };
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -527,6 +528,7 @@ export function AccountDesk({ accountId }: { accountId: string }) {
   return (
     <div className="space-y-4">
       <BrokerStrip accountId={accountId} />
+      <PortfolioPie account={account} accountId={accountId} />
       <NetLiqHero account={account} />
       <BucketStrip account={account} accountId={accountId} />
       <div className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-4">

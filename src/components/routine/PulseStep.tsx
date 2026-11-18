@@ -12,6 +12,8 @@ import { CurveLegend, YieldCurveChart, type Curve } from "@/components/charts/Ec
 
 export interface MacroPayload {
   configured: boolean;
+  /** Set while FRED is down (e.g. for maintenance): why the readings are missing. */
+  unavailable?: string | null;
   readings: Record<string, Reading>;
   liveYields: Record<string, { value: number; change: number | null } | null>;
   calendar: CalendarEvent[];

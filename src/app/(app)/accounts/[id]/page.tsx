@@ -12,7 +12,6 @@ import {
   TrendingUp,
   TrendingDown,
   PlusCircle,
-  PieChart,
   BookOpen,
   Microscope,
   LineChart,
@@ -38,22 +37,20 @@ interface AccountDetail {
   id: string;
   name: string;
   mode: string;
-  defaultPolicy: string | null;
   cashBalance: string;
   cashflowReserve: string;
+  syncedBuyingPower: string | null;
+  trackRoi: boolean;
   onboardingCompletedAt: string | null;
   archivedAt: string | null;
   underlyings: Array<{ id: string; symbol: string }>;
   _count: {
     strategyInstances: number;
     ledgerEntries: number;
-    reinvestSignals: number;
     journalTrades: number;
     researchIdeas: number;
   };
 }
-
-type PremiumPolicy = "CASHFLOW" | "BASIS_REDUCTION" | "REINVEST_ON_CLOSE";
 
 interface OptionTradeDetail {
   id: string;
@@ -110,7 +107,6 @@ const STRATEGY_TYPE_LABELS: Record<string, string> = {
 interface PortfolioPosition {
   underlyingId: string;
   symbol: string;
-  premiumPolicy: PremiumPolicy | null;
   shares: number;
   avgCostPerShare: number;
   adjustedCostPerShare: number;
@@ -164,14 +160,6 @@ export default function AccountDetailPage() {
   const [deleteTarget, setDeleteTarget] = useState<PortfolioPosition | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Account default policy editing
-  const [editingPolicy, setEditingPolicy] = useState(false);
-  const [savingPolicy, setSavingPolicy] = useState(false);
-  const [policyError, setPolicyError] = useState<string | null>(null);
-
-  // Premium strategy editing
-  const [editingStrategyId, setEditingStrategyId] = useState<string | null>(null);
-  const [savingStrategy, setSavingStrategy] = useState(false);
 
   // Expanded position for option trade details
   const [expandedPositionId, setExpandedPositionId] = useState<string | null>(null);
@@ -248,36 +236,6 @@ export default function AccountDetailPage() {
       setCashError("Network error — check your connection and try again.");
     } finally {
       setSavingCash(false);
-    }
-  };
-
-  const savePolicy = async (newPolicy: PremiumPolicy | null) => {
-    if (!account || newPolicy === account.defaultPolicy) {
-      setEditingPolicy(false);
-      return;
-    }
-    setSavingPolicy(true);
-    setPolicyError(null);
-    try {
-      const res = await fetch(`/api/accounts/${accountId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ defaultPolicy: newPolicy }),
-      });
-      if (res.ok) {
-        const updated = await res.json();
-        setAccount((prev) =>
-          prev ? { ...prev, defaultPolicy: updated.defaultPolicy ?? null } : prev
-        );
-      } else {
-        const errBody = await res.json().catch(() => null);
-        setPolicyError(errBody?.error ?? `Save failed (${res.status})`);
-      }
-    } catch {
-      setPolicyError("Network error — could not save.");
-    } finally {
-      setSavingPolicy(false);
-      setEditingPolicy(false);
     }
   };
 
@@ -407,26 +365,6 @@ export default function AccountDetailPage() {
     }
   };
 
-  const savePremiumPolicy = async (underlyingId: string, policy: PremiumPolicy | null) => {
-    setSavingStrategy(true);
-    try {
-      const res = await fetch(`/api/accounts/${accountId}/portfolio`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ underlyingId, premiumPolicy: policy }),
-      });
-      if (res.ok) {
-        // Update local state immediately
-        setPositions((prev) =>
-          prev.map((p) => (p.underlyingId === underlyingId ? { ...p, premiumPolicy: policy } : p))
-        );
-      }
-    } finally {
-      setSavingStrategy(false);
-      setEditingStrategyId(null);
-    }
-  };
-
   const completeOnboarding = async () => {
     setCompletingOnboarding(true);
     try {
@@ -548,47 +486,26 @@ export default function AccountDetailPage() {
           </div>
           <div className="text-muted text-sm mt-1 flex flex-col gap-1">
             <div className="flex items-center gap-1">
-              <span>Account Strategy:</span>
-              {editingPolicy ? (
-                <div className="inline-flex items-center gap-1">
-                  <select
-                    className="text-xs px-1.5 py-0.5 bg-background border border-border rounded text-foreground"
-                    defaultValue={account.defaultPolicy ?? ""}
-                    autoFocus
-                    disabled={savingPolicy}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      savePolicy(val === "" ? null : (val as PremiumPolicy));
-                    }}
-                  >
-                    <option value="">None (set per stock)</option>
-                    <option value="CASHFLOW">Cashflow (Income)</option>
-                    <option value="BASIS_REDUCTION">Basis Reduction</option>
-                    <option value="REINVEST_ON_CLOSE">Reinvest on Close</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setEditingPolicy(false)}
-                    className="text-muted hover:text-foreground"
-                    title="Cancel"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={() => { setEditingPolicy(true); setPolicyError(null); }}
-                  className="inline-flex items-center gap-0.5 group hover:text-foreground transition-colors"
-                  title="Change account strategy"
-                >
-                  <span>{account.defaultPolicy ? account.defaultPolicy.replace(/_/g, " ") : "None"}</span>
-                  <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </button>
-              )}
-              <span>&middot; {account.underlyings.length} underlyings</span>
+              <span>{account.underlyings.length} underlyings</span>
             </div>
-            {policyError && (
-              <p className="text-danger text-xs">{policyError}</p>
+            {account.mode !== "SIMULATED" && (
+              <label className="inline-flex items-center gap-2 text-xs cursor-pointer select-none w-fit">
+                <input
+                  type="checkbox"
+                  className="accent-[var(--accent)]"
+                  checked={account.trackRoi}
+                  onChange={(e) => {
+                    const trackRoi = e.target.checked;
+                    setAccount((prev) => (prev ? { ...prev, trackRoi } : prev));
+                    fetch(`/api/accounts/${accountId}`, {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ trackRoi }),
+                    }).catch(() => setAccount((prev) => (prev ? { ...prev, trackRoi: !trackRoi } : prev)));
+                  }}
+                />
+                Track ROI on this account (dashboard scoreboard)
+              </label>
             )}
           </div>
         </div>
@@ -674,7 +591,6 @@ export default function AccountDetailPage() {
         {[
           { href: `/accounts/${accountId}/core`, icon: RefreshCcw, label: "Core Premium", color: "text-core" },
           { href: `/accounts/${accountId}/statement`, icon: FileText, label: "Statement", color: "text-foreground" },
-          { href: `/accounts/${accountId}/wheel`, icon: PieChart, label: "Wealth Wheel", color: "text-core" },
           { href: `/accounts/${accountId}/journal`, icon: BookOpen, label: "Journal", color: "text-accent" },
           { href: `/accounts/${accountId}/fundamentals`, icon: Microscope, label: "Fundamental Research", color: "text-warning" },
           { href: `/accounts/${accountId}/research`, icon: LineChart, label: "Trade Research", color: "text-accent" },
@@ -787,6 +703,24 @@ export default function AccountDetailPage() {
             <div>
               {(() => {
                 const totalCash = parseFloat(account.cashBalance);
+                if (account.syncedBuyingPower != null) {
+                  // Schwab already nets margin, spreads and covered calls; its number beats our estimate.
+                  const bp = parseFloat(account.syncedBuyingPower);
+                  return (
+                    <>
+                      <p className={`text-2xl font-bold ${bp < 0 ? "text-danger" : "text-success"}`}>
+                        ${bp.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      </p>
+                      <p className="text-xs text-muted mt-1">
+                        Option buying power · from Schwab
+                      </p>
+                      <p className="text-xs text-muted mt-0.5">
+                        ${totalCash.toLocaleString(undefined, { minimumFractionDigits: 2 })} cash · $
+                        {Math.max(0, totalCash - bp).toLocaleString(undefined, { minimumFractionDigits: 2 })} held for open positions
+                      </p>
+                    </>
+                  );
+                }
                 const reserved = summary?.optionRiskTotal ?? 0;
                 const freeCash = totalCash - reserved;
                 const isNegative = freeCash < 0;
@@ -955,18 +889,6 @@ export default function AccountDetailPage() {
                     : null;
                   const isExpanded = expandedPositionId === pos.underlyingId;
 
-                  const policyLabel: Record<string, string> = {
-                    CASHFLOW: "Income",
-                    BASIS_REDUCTION: "Reduce Basis",
-                    REINVEST_ON_CLOSE: "Buy Shares",
-                  };
-
-                  const policyBadgeVariant: Record<string, "default" | "success" | "warning" | "core" | "danger"> = {
-                    CASHFLOW: "default",
-                    BASIS_REDUCTION: "success",
-                    REINVEST_ON_CLOSE: "core",
-                  };
-
                   const fmtNum = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
                   return (
@@ -1001,47 +923,6 @@ export default function AccountDetailPage() {
                             <Badge variant="warning" className="ml-2">
                               {pos.optionTrades!.length} option{pos.optionTrades!.length !== 1 ? "s" : ""}
                             </Badge>
-                          )}
-                        </div>
-                        {/* Premium strategy selector */}
-                        <div className="mt-1">
-                          {editingStrategyId === pos.underlyingId ? (
-                            <div className="flex items-center gap-1">
-                              <select
-                                className="text-xs px-1.5 py-0.5 bg-background border border-border rounded text-foreground"
-                                defaultValue={pos.premiumPolicy ?? ""}
-                                autoFocus
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  savePremiumPolicy(
-                                    pos.underlyingId,
-                                    val === "" ? null : (val as PremiumPolicy)
-                                  );
-                                }}
-                                onBlur={() => setEditingStrategyId(null)}
-                              >
-                                <option value="">Use account default</option>
-                                <option value="CASHFLOW">Income (pay yourself)</option>
-                                <option value="BASIS_REDUCTION">Reduce cost basis</option>
-                                <option value="REINVEST_ON_CLOSE">Buy more shares</option>
-                              </select>
-                            </div>
-                          ) : (
-                            <button
-                              onClick={() => setEditingStrategyId(pos.underlyingId)}
-                              className="inline-flex items-center gap-0.5 group"
-                              title="Set premium strategy for this stock"
-                              disabled={savingStrategy}
-                            >
-                              {pos.premiumPolicy ? (
-                                <Badge variant={policyBadgeVariant[pos.premiumPolicy]}>
-                                  {policyLabel[pos.premiumPolicy]}
-                                </Badge>
-                              ) : (
-                                <span className="text-[10px] text-muted italic">Set strategy</span>
-                              )}
-                              <ChevronDown className="w-3 h-3 text-muted opacity-0 group-hover:opacity-100 transition-opacity" />
-                            </button>
                           )}
                         </div>
                       </td>

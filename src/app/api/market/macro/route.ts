@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth, handleApiError } from "@/lib/api-helpers";
 import { getLiveQuotes } from "@/lib/marketdata/liveQuotes";
-import { YAHOO_YIELDS, fredConfigured, getReadings, getYieldCurve, type Reading } from "@/lib/marketdata/fred";
+import { YAHOO_YIELDS, fredConfigured, fredOutage, getReadings, getYieldCurve, type Reading } from "@/lib/marketdata/fred";
 import { getEconomicCalendar, weekStartET } from "@/lib/marketdata/econCalendar";
 
 /** Step 2 data: latest economic readings, live Treasury yields, the yield curve and upcoming releases. */
@@ -26,7 +26,7 @@ export async function GET(req: Request) {
       })
     );
 
-    return NextResponse.json({ configured, readings, liveYields, calendar, curve, asOf: new Date().toISOString() });
+    return NextResponse.json({ configured, readings, liveYields, calendar, curve, asOf: new Date().toISOString(), unavailable: fredOutage() });
   } catch (error) {
     return handleApiError(error);
   }

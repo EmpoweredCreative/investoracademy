@@ -38,7 +38,6 @@ async function main() {
       userId: user.id,
       name: "Paper Trading",
       mode: "SIMULATED",
-      defaultPolicy: "CASHFLOW",
       notes: "Simulated account for testing strategies",
     },
   });
@@ -50,7 +49,6 @@ async function main() {
       userId: user.id,
       name: "Schwab IRA",
       mode: "LIVE_SCHWAB",
-      defaultPolicy: "REINVEST_ON_CLOSE",
       notes: "IRA account - Schwab integration coming Phase II",
     },
   });
@@ -93,7 +91,6 @@ async function main() {
       create: {
         accountId: simAccount.id,
         symbol,
-        premiumPolicy: symbol === "AAPL" ? "REINVEST_ON_CLOSE" : null,
       },
     });
     underlyings[symbol] = underlying;
@@ -190,7 +187,6 @@ async function main() {
       expiration: new Date(now.getTime() + 21 * 24 * 60 * 60 * 1000),
       quantity: 1,
       status: "OPEN",
-      premiumPolicyOverride: "REINVEST_ON_CLOSE",
       wheelCategoryOverride: "CORE",
       notes: "Covered call on AAPL position",
     },
@@ -262,7 +258,6 @@ async function main() {
       finalizationReason: "EXPIRED",
       finalizedAt: thirtyDaysAgo,
       realizedOptionProfit: new Prisma.Decimal("279.35"),
-      premiumPolicyOverride: "REINVEST_ON_CLOSE",
       notes: "Expired worthless - full premium profit",
     },
   });
@@ -289,17 +284,6 @@ async function main() {
     },
   });
 
-  // Create reinvest signal for the finalized instance
-  await prisma.reinvestSignal.create({
-    data: {
-      accountId: simAccount.id,
-      underlyingId: underlyings.AAPL.id,
-      instanceId: aaplPut.id,
-      amount: new Prisma.Decimal("279.35"),
-      dueAt: new Date(thirtyDaysAgo.getTime() + 48 * 60 * 60 * 1000),
-      status: "CREATED",
-    },
-  });
 
   // 4. FINALIZED: MSFT $400 PUT (closed early)
   const msftPut = await prisma.strategyInstance.create({

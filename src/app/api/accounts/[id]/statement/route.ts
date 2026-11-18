@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireAuth, handleApiError } from "@/lib/api-helpers";
+import { getCoreSummary } from "@/lib/core/summary";
 
 /**
  * GET /api/accounts/:id/statement
@@ -26,6 +27,9 @@ export async function GET(
       return NextResponse.json({ error: "Account not found" }, { status: 404 });
     }
 
+    // Core stocks: wheel income and cost per share, the same numbers as the Core page.
+    const core = new Map((await getCoreSummary(accountId)).stocks.map((c) => [c.underlyingId, c]));
+
     // Fetch ALL underlyings — including ones with no remaining shares
     const underlyings = await prisma.underlying.findMany({
       where: { accountId },
@@ -43,6 +47,8 @@ export async function GET(
           where: { callPut: null },
           orderBy: { entryDateTime: "asc" },
         },
+        premiumBucketEntries: { select: { kind: true, amount: true, shares: true } },
+        wheelClassification: { select: { category: true } },
       },
     });
 
@@ -265,9 +271,24 @@ export async function GET(
               ? totalRealizedPnl
               : null;
 
+        // ── Core premium ──
+        const c = core.get(u.id);
+        const premiumFundedShares = u.stockLots.reduce(
+          (t, l) => t + Math.min(l.premiumFundedQty.toNumber(), l.remaining.toNumber()),
+          0
+        );
+
         return {
           symbol: u.symbol,
           underlyingId: u.id,
+          isCore: u.wheelClassification?.category === "CORE",
+
+          // Core premium
+          wheelIncome: round(c?.income.total ?? 0),
+          premiumAvailable: round(c?.available ?? 0),
+          premiumToShares: round(c?.spentOnShares ?? 0),
+          yourCostPerShare: c?.cost.yourCostPerShare != null ? round(c.cost.yourCostPerShare) : null,
+          premiumFundedShares: round(premiumFundedShares),
 
           // Stock history
           totalSharesBought: round(totalSharesBought),

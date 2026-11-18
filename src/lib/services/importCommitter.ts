@@ -132,7 +132,7 @@ export async function commitImport(
             tx
           );
 
-          // Auto-classify as CORE in the wealth wheel if no classification exists yet
+          // Unclassified stock: not core until the person marks it (Core page)
           const existingClassification = await tx.wealthWheelClassification.findUnique({
             where: { underlyingId: underlying.id },
           });
@@ -141,7 +141,7 @@ export async function commitImport(
               data: {
                 accountId,
                 underlyingId: underlying.id,
-                category: "CORE",
+                category: "SPECULATION",
               },
             });
           }

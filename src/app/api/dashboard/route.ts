@@ -1,4 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { maybeSyncSimplefin } from "@/lib/simplefin/sync";
+import { debtProgress } from "@/lib/dashboard/debtReduction";
 import { prisma } from "@/lib/db";
 import { requireAuth, handleApiError } from "@/lib/api-helpers";
 import { loadFoundation, netWorthHistory } from "@/lib/foundation/store";
@@ -10,7 +12,7 @@ import { getRoutine } from "@/lib/services/marketRoutine";
 import { attentionItems, type HoldingSignal } from "@/lib/dashboard/attention";
 import { investingYear, type LotRow } from "@/lib/dashboard/investing";
 import { ROUTINE_STEP_KEYS } from "@/lib/routineSteps";
-import { capitalItems, type OptionPosition, type StockPosition } from "@/lib/dashboard/capital";
+import { roiForMonth, type RoiAccount } from "@/lib/dashboard/accountRoi";
 import { scoreboard } from "@/lib/dashboard/scoreboard";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +23,8 @@ const MAIN_INDICES = ["SPY", "QQQ", "DIA", "IWM"];
 export async function GET(req: NextRequest) {
   try {
     const userId = await requireAuth();
+    // Refresh bank balances after responding when they're stale; the next load shows them.
+    after(() => maybeSyncSimplefin(userId));
     const param = req.nextUrl.searchParams.get("date");
     const foundationData = await loadFoundation(userId);
     const today = param && /^\d{4}-\d{2}-\d{2}$/.test(param) ? param : foundationData.today;
@@ -85,62 +89,44 @@ export async function GET(req: NextRequest) {
       dividendHoldings: [...shares.entries()].map(([symbol, n]) => ({ symbol, shares: n, annualDividend: rates[symbol] ?? null })),
     });
 
-    // ── Capital used (buying power) for ROI ──
-    const [instances, heldLots] = await Promise.all([
-      prisma.strategyInstance.findMany({
-        where: {
-          accountId: { in: liveIds },
-          instrumentType: "OPTION",
-          OR: [{ status: "OPEN" }, { finalizedAt: { gte: from } }, { updatedAt: { gte: from } }],
-        },
-        select: {
-          id: true,
-          strategyGroupId: true,
-          strategyType: true,
-          callPut: true,
-          longShort: true,
-          strike: true,
-          quantity: true,
-          status: true,
-          createdAt: true,
-          updatedAt: true,
-          finalizedAt: true,
-          buyingPowerEffect: true,
-          ledgerEntries: { orderBy: { occurredAt: "asc" }, take: 1, select: { type: true, amount: true, occurredAt: true } },
-        },
-      }),
-      prisma.stockLot.findMany({
-        where: { accountId: { in: liveIds }, remaining: { gt: 0 } },
-        select: { acquiredAt: true, remaining: true, quantity: true, costBasis: true, underlying: { select: { marginRequirement: true, stockLots: { where: { remaining: { gt: 0 } }, select: { remaining: true } } } } },
-      }),
-    ]);
-    const options: OptionPosition[] = instances.map((i) => {
-      const first = i.ledgerEntries[0];
+    // ── ROI on account value (accounts set to track ROI) ──
+    const trackedAccounts = live.filter((x) => x.account.trackRoi);
+    const snapshotRows = await prisma.accountValueSnapshot.findMany({
+      where: { accountId: { in: trackedAccounts.map((x) => x.account.id) } },
+    });
+    const ledgerFor = (accountId: string) =>
+      ledgerRows
+        .filter((e) => e.accountId === accountId)
+        .map((e) => ({
+          accountId: e.accountId,
+          type: e.type,
+          amount: e.amount.toNumber(),
+          occurredAt: e.occurredAt.toISOString(),
+          strategyType: e.strategyInstance?.strategyType ?? null,
+          description: e.description,
+        }));
+    const roiAccounts: RoiAccount[] = trackedAccounts.map(({ account, snap }) => {
+      const ledger = ledgerFor(account.id);
+      // This year plus the end of last year (January compares against December).
+      const months = [year - 1, year].flatMap(
+        (y) => investingYear({ year: y, today, ledger, lots: [], dividendHoldings: [] }).months
+      ).filter((m) => !m.projected);
       return {
-        id: i.id,
-        groupId: i.strategyGroupId,
-        strategyType: i.strategyType,
-        callPut: i.callPut,
-        longShort: i.longShort,
-        strike: i.strike?.toNumber() ?? null,
-        quantity: i.quantity.toNumber(),
-        openedAt: (first?.occurredAt ?? i.createdAt).toISOString(),
-        closedAt: i.status === "OPEN" ? null : (i.finalizedAt ?? i.updatedAt).toISOString(),
-        bpe: i.buyingPowerEffect?.toNumber() ?? null,
-        premium: first ? (first.type === "PREMIUM_CREDIT" ? 1 : first.type === "PREMIUM_DEBIT" ? -1 : 0) * first.amount.toNumber() : 0,
+        id: account.id,
+        name: account.name,
+        valueNow: snap.netLiq,
+        snapshots: Object.fromEntries(
+          snapshotRows.filter((r) => r.accountId === account.id).map((r) => [r.month.toISOString().slice(0, 7), r.value.toNumber()])
+        ),
+        deposits: Object.fromEntries(months.map((m) => [m.month, m.deposits])),
+        income: Object.fromEntries(months.map((m) => [m.month, m.total])),
       };
     });
-    const stocks: StockPosition[] = heldLots.map((l) => {
-      const remaining = l.remaining.toNumber();
-      const totalShares = l.underlying.stockLots.reduce((t, x) => t + x.remaining.toNumber(), 0);
-      const req = l.underlying.marginRequirement?.toNumber();
-      return {
-        openedAt: l.acquiredAt.toISOString(),
-        shares: remaining,
-        cost: (l.costBasis.toNumber() * remaining) / (l.quantity.toNumber() || 1),
-        marginRequirement: req != null && totalShares > 0 ? (req * remaining) / totalShares : null,
-      };
-    });
+    const roiMonths = Object.fromEntries(
+      [...investing.months.map((m) => m.month), `${year - 1}-12`, `${year - 1}-11`]
+        .filter((m) => m <= today.slice(0, 7))
+        .map((m) => [m, roiForMonth(roiAccounts, m, today.slice(0, 7))])
+    );
 
     // ── Routine, events ──
     const [routine, environment, calendar] = await Promise.all([
@@ -156,6 +142,17 @@ export async function GET(req: NextRequest) {
 
     // ── Foundation ──
     const s = foundationData.summary;
+    // Balance readings (starting balances and bank balances) behind the debt reduction card.
+    const readingRows = await prisma.debtBalanceSnapshot.findMany({
+      where: { debtId: { in: s.debt.items.map((a) => a.id) } },
+      select: { debtId: true, date: true, balance: true },
+    });
+    const readings = new Map<string, { date: string; balance: number }[]>();
+    for (const r of readingRows) {
+      const list = readings.get(r.debtId) ?? [];
+      list.push({ date: r.date.toISOString().slice(0, 10), balance: r.balance.toNumber() });
+      readings.set(r.debtId, list);
+    }
     const history = await netWorthHistory(userId, foundationData.today, { assets: s.assets.total, liabilities: s.debt.total, liquid: s.assets.liquid });
     const foundationReady = foundationData.profile.type != null;
 
@@ -192,12 +189,25 @@ export async function GET(req: NextRequest) {
         personalMonthly: foundationReady ? s.cashFlow.monthly : null,
         netWorth: s.netWorth,
         history,
-        capital: capitalItems(options, stocks),
+        roiMonths,
         debts: s.debt.items.map((a) => ({
           balance: a.balance,
           apr: a.apr,
           payment: foundationData.debts.find((x) => x.id === a.id)?.monthlyPayment ?? a.payment,
         })),
+        debtProgress: debtProgress(
+          s.debt.items.map((a) => {
+            const record = foundationData.debts.find((x) => x.id === a.id)!;
+            return {
+              readings: [
+                { date: record.balanceAsOf, balance: record.balance },
+                ...(readings.get(a.id) ?? []),
+              ],
+              now: { date: foundationData.today, balance: a.balance, estimated: a.balanceEstimated },
+            };
+          }),
+          foundationData.today.slice(0, 7)
+        ),
       }),
       attention: attentionItems({
         today,

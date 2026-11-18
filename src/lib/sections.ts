@@ -12,7 +12,6 @@ import {
   Landmark,
   LineChart,
   Microscope,
-  PieChart,
   RefreshCcw,
   Sparkles,
   Layers,
@@ -138,7 +137,6 @@ export const TRADERS_CORNER: Section = {
       tools: [
         { slug: "", label: "Portfolio", description: "Positions, cost basis, and option trades.", icon: Briefcase },
         { slug: "statement", label: "Statement", description: "Account statement and cash ledger.", icon: FileText },
-        { slug: "wheel", label: "Wealth Wheel", description: "Allocation across your buckets.", icon: PieChart },
         { slug: "journal", label: "Journal", description: "Log trades and review what worked.", icon: BookOpen },
         { slug: "core", label: "Core Premium", description: "Premium income on your core holdings.", icon: RefreshCcw },
       ],

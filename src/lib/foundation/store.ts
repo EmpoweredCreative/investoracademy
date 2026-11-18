@@ -159,6 +159,24 @@ async function tradingAccounts(userId: string): Promise<{ assets: AssetInput[]; 
   };
 }
 
+// ─── Bank sync ───────────────────────────────────────────────
+
+export interface DebtBankSync {
+  institution: string | null;
+  account: string;
+  lastPayment: { date: string; amount: number } | null;
+}
+
+/** For debts linked to a bank account: where the balance comes from and the latest payment. */
+async function debtBankSync(userId: string): Promise<Map<string, DebtBankSync>> {
+  const [links, payments] = await Promise.all([
+    prisma.bankAccount.findMany({ where: { userId, debtId: { not: null } }, select: { debtId: true, institution: true, name: true } }),
+    prisma.debtPayment.findMany({ where: { userId }, orderBy: { date: "desc" }, distinct: ["debtId"], select: { debtId: true, date: true, amount: true } }),
+  ]);
+  const last = new Map(payments.map((p) => [p.debtId, { date: day(p.date), amount: p.amount.toNumber() }]));
+  return new Map(links.map((l) => [l.debtId!, { institution: l.institution, account: l.name, lastPayment: last.get(l.debtId!) ?? null }]));
+}
+
 // ─── Summary ─────────────────────────────────────────────────
 
 /** Business P&L for the 3 months ending `endMonth` (YYYY-MM). */
@@ -188,6 +206,7 @@ export async function loadFoundation(userId: string, opts: { businessEnd?: strin
     tradingAccounts(userId),
   ]);
   const tradingAssets = user.includeTradingInNetWorth ? trading.assets : [];
+  const bankSync = await debtBankSync(userId);
 
   const today = todayIn(user.timezone);
   const hasBusiness = user.profileType === "BUSINESS_OWNER" || user.profileType === "BOTH";
@@ -198,7 +217,7 @@ export async function loadFoundation(userId: string, opts: { businessEnd?: strin
   const s = {
     incomes: incomes.map(serializeIncome),
     bills: bills.map(serializeBill),
-    debts: debts.map(serializeDebt),
+    debts: debts.map((d) => ({ ...serializeDebt(d), bank: bankSync.get(d.id) ?? null })),
     assets: assets.map(serializeAsset),
   };
   const summary = summarize({

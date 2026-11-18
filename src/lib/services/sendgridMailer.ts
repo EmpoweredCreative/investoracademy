@@ -14,8 +14,8 @@ interface DigestData {
   accounts: Array<{
     name: string;
     openInstances: number;
-    reinvestReady: Prisma.Decimal;
-    pendingSignals: number;
+    /** Core premium not yet spent or taken as cash. */
+    premiumToSpend: Prisma.Decimal;
   }>;
 }
 
@@ -32,8 +32,9 @@ export async function sendDailyDigest(userId: string) {
             where: { status: "OPEN" },
             select: { id: true },
           },
-          reinvestSignals: {
-            where: { status: { in: ["CREATED", "NOTIFIED"] } },
+          premiumBucketEntries: {
+            where: { underlying: { wheelClassification: { category: "CORE" } } },
+            select: { amount: true },
           },
         },
       },
@@ -47,10 +48,7 @@ export async function sendDailyDigest(userId: string) {
     accounts: user.accounts.map((account) => ({
       name: account.name,
       openInstances: account.strategyInstances.length,
-      reinvestReady: account.reinvestSignals
-        .filter((s) => s.dueAt <= new Date())
-        .reduce((sum, s) => sum.plus(s.amount), new Prisma.Decimal(0)),
-      pendingSignals: account.reinvestSignals.length,
+      premiumToSpend: account.premiumBucketEntries.reduce((sum, e) => sum.plus(e.amount), new Prisma.Decimal(0)),
     })),
   };
 
@@ -79,18 +77,6 @@ export async function sendDailyDigest(userId: string) {
         sentAt: new Date(),
       },
     });
-
-    // Mark signals as notified
-    for (const account of user.accounts) {
-      for (const signal of account.reinvestSignals) {
-        if (signal.status === "CREATED") {
-          await prisma.reinvestSignal.update({
-            where: { id: signal.id },
-            data: { status: "NOTIFIED" },
-          });
-        }
-      }
-    }
   } catch (error) {
     console.error("[SendGrid] Failed to send digest:", error);
     throw error;
@@ -129,8 +115,7 @@ function buildDigestHtml(data: DigestData): string {
       <tr>
         <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">${a.name}</td>
         <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">${a.openInstances}</td>
-        <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">$${a.reinvestReady.toFixed(2)}</td>
-        <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">${a.pendingSignals}</td>
+        <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">$${a.premiumToSpend.toFixed(2)}</td>
       </tr>`
     )
     .join("");
@@ -145,8 +130,7 @@ function buildDigestHtml(data: DigestData): string {
           <tr style="background: #f8fafc;">
             <th style="padding: 8px; text-align: left; border-bottom: 2px solid #e2e8f0;">Account</th>
             <th style="padding: 8px; text-align: left; border-bottom: 2px solid #e2e8f0;">Open</th>
-            <th style="padding: 8px; text-align: left; border-bottom: 2px solid #e2e8f0;">Reinvest $</th>
-            <th style="padding: 8px; text-align: left; border-bottom: 2px solid #e2e8f0;">Signals</th>
+            <th style="padding: 8px; text-align: left; border-bottom: 2px solid #e2e8f0;">Premium to spend</th>
           </tr>
         </thead>
         <tbody>

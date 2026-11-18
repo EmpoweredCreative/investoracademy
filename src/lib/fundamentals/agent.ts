@@ -755,8 +755,8 @@ function buildTools(ctx: AgentContext) {
               expiration: o.expiration?.toISOString().slice(0, 10),
               contracts: o.quantity.toNumber(),
             })),
-            corePlan: u.corePlan ? { mode: u.corePlan.mode, shareGoal: u.corePlan.shareGoal } : null,
-            premiumBucketBalance: fmt(u.premiumBucketEntries.reduce((s, e) => s + e.amount.toNumber(), 0)),
+            corePlan: u.corePlan ? { status: u.corePlan.status, shareGoal: u.corePlan.shareGoal } : null,
+            premiumToSpend: fmt(u.premiumBucketEntries.reduce((s, e) => s + e.amount.toNumber(), 0)),
           },
           summary: shares > 0 ? `${shares} shares · ${BUCKET_LABELS[bucket]}` : `${u.strategyInstances.length} open option(s)`,
         };

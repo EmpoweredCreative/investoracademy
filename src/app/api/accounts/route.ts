@@ -18,7 +18,6 @@ export async function GET(req: NextRequest) {
         _count: {
           select: {
             strategyInstances: true,
-            reinvestSignals: true,
           },
         },
       },

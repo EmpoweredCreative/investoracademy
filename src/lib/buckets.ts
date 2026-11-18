@@ -38,21 +38,3 @@ export const DEFAULT_BUCKET_TARGETS: { category: Bucket; targetPct: number }[] =
 
 /** Bucket used when nothing else classifies a trade. */
 export const DEFAULT_BUCKET: Bucket = "SPECULATION";
-
-export const CORE_PLAN_MODES = ["ACCUMULATE", "REDUCE_BASIS", "INCOME"] as const;
-export type CorePlanModeValue = (typeof CORE_PLAN_MODES)[number];
-
-export const CORE_PLAN_LABELS: Record<CorePlanModeValue, { label: string; description: string }> = {
-  ACCUMULATE: {
-    label: "Accumulate shares",
-    description: "Premium collects in this stock's bucket and is reinvested to buy more shares.",
-  },
-  REDUCE_BASIS: {
-    label: "Lower cost basis",
-    description: "Premium is applied to reduce the cost basis of the shares you hold.",
-  },
-  INCOME: {
-    label: "Cash flow",
-    description: "Premium is taken as income into Free Money.",
-  },
-};

@@ -1,4 +1,4 @@
-import { WheelCategory, LedgerType, CallPut, LongShort, Prisma } from "@prisma/client";
+import { WheelCategory, LedgerType, CallPut, LongShort, Prisma, StrategyType } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { BUCKETS, DEFAULT_BUCKET } from "@/lib/buckets";
 
@@ -61,31 +61,26 @@ interface WheelSlice {
   delta: Prisma.Decimal;
 }
 
-/**
- * Compute capital-at-risk (buying power effect) for open option positions by wheel category.
- * Reserves only the cash that would actually be at risk:
- * - Spreads: reserve spread width only (e.g. bear call spread = 5 points = $500/contract).
- * - Covered calls: reserve 0 when we own enough stock to deliver if assigned.
- * - Iron condor/butterfly: put spread width + call spread width (call side 0 if covered by stock).
- */
-export async function calculateOptionRiskByCategory(accountId: string): Promise<{
-  byCategory: Map<WheelCategory, Prisma.Decimal>;
-  total: Prisma.Decimal;
-}> {
-  const [openInstances, stockLots] = await Promise.all([
-    prisma.strategyInstance.findMany({
-      where: { accountId, instrumentType: "OPTION", status: "OPEN" },
-      include: {
-        underlying: { include: { wheelClassification: true } },
-      },
-      orderBy: [{ strategyGroupId: "asc" }, { createdAt: "asc" }],
-    }),
-    prisma.stockLot.findMany({
-      where: { accountId, remaining: { not: 0 } },
-      select: { underlyingId: true, remaining: true },
-    }),
-  ]);
+type RiskLeg = {
+  underlyingId: string;
+  strategyGroupId: string | null;
+  strategyType: StrategyType | null;
+  callPut: CallPut | null;
+  longShort: LongShort | null;
+  strike: Prisma.Decimal | null;
+  expiration: Date | null;
+  quantity: Prisma.Decimal;
+};
 
+/**
+ * Capital at risk for each open option trade: a strategy group (spread, condor…)
+ * or a standalone leg. Instances should be ordered by group so a trade's first
+ * leg is its earliest. See calculateOptionRiskByCategory for the reserve rules.
+ */
+export function openTradeRisks<T extends RiskLeg>(
+  openInstances: T[],
+  stockLots: { underlyingId: string; remaining: Prisma.Decimal }[]
+): { legs: T[]; risk: Prisma.Decimal }[] {
   // Total shares owned per underlying (for covered-call check)
   const sharesByUnderlying = new Map<string, Prisma.Decimal>();
   for (const lot of stockLots) {
@@ -100,19 +95,25 @@ export async function calculateOptionRiskByCategory(accountId: string): Promise<
     return shares.gte(sharesNeeded);
   };
 
-  const byCategory = new Map<WheelCategory, Prisma.Decimal>();
-  ([...BUCKETS] as WheelCategory[]).forEach((c) =>
-    byCategory.set(c, new Prisma.Decimal(0))
-  );
+  const trades: { legs: T[]; risk: Prisma.Decimal }[] = [];
 
-  const resolveCategory = (inst: (typeof openInstances)[0]): WheelCategory => {
-    if (inst.wheelCategoryOverride) return inst.wheelCategoryOverride;
-    if (inst.underlying.wheelClassification) return inst.underlying.wheelClassification.category;
-    return DEFAULT_BUCKET;
-  };
-
-  const addRisk = (category: WheelCategory, amount: Prisma.Decimal) => {
-    byCategory.set(category, (byCategory.get(category) ?? new Prisma.Decimal(0)).plus(amount));
+  // Ungrouped long options that can back an ungrouped short of the same type
+  // (same underlying, expiring no earlier). Each long contract covers one short.
+  const longPool = openInstances
+    .filter((x) => !x.strategyGroupId && x.longShort === "LONG" && x.strike != null)
+    .map((x) => ({ inst: x, left: x.quantity.toNumber() }));
+  const takeLongCover = (short: T): Prisma.Decimal | null => {
+    const need = short.quantity.toNumber();
+    const match = longPool.find(
+      (l) =>
+        l.left >= need &&
+        l.inst.underlyingId === short.underlyingId &&
+        l.inst.callPut === short.callPut &&
+        (!short.expiration || !l.inst.expiration || l.inst.expiration >= short.expiration)
+    );
+    if (!match) return null;
+    match.left -= need;
+    return match.inst.strike;
   };
 
   const processedGroupIds = new Set<string | null>();
@@ -124,7 +125,6 @@ export async function calculateOptionRiskByCategory(accountId: string): Promise<
     if (gid && processedGroupIds.has(gid)) continue;
 
     let risk: Prisma.Decimal;
-    const category = resolveCategory(inst);
     const qty = inst.quantity;
     const mult = new Prisma.Decimal(OPTIONS_MULTIPLIER);
 
@@ -194,12 +194,14 @@ export async function calculateOptionRiskByCategory(accountId: string): Promise<
           }
         }
 
-        risk = putSide.plus(callSide);
+        // Only one side can finish in the money, so brokers hold the wider side, not both.
+        // A strangle's short legs are both naked, so it keeps the sum.
+        risk = strategyType === "SHORT_STRANGLE" ? putSide.plus(callSide) : Prisma.Decimal.max(putSide, callSide);
       } else {
         risk = new Prisma.Decimal(0);
       }
 
-      addRisk(category, risk);
+      trades.push({ legs: group, risk });
     } else {
       // Standalone option
       if (inst.strategyType === "COVERED_CALL") {
@@ -207,12 +209,55 @@ export async function calculateOptionRiskByCategory(accountId: string): Promise<
       } else if (inst.callPut === "CALL" && inst.longShort === "SHORT" && inst.underlyingId && isShortCallCovered(inst.underlyingId, qty)) {
         risk = new Prisma.Decimal(0);
       } else if (inst.longShort === "SHORT" && (inst.callPut === "PUT" || inst.callPut === "CALL")) {
-        risk = (inst.strike ?? new Prisma.Decimal(0)).mul(mult).mul(qty);
+        const cover = takeLongCover(inst);
+        risk = cover
+          ? // Diagonal/calendar: only the strike gap is at risk when a later long leg backs the short.
+            Prisma.Decimal.max(0, inst.callPut === "CALL" ? cover.minus(inst.strike ?? 0) : (inst.strike ?? new Prisma.Decimal(0)).minus(cover)).mul(mult).mul(qty)
+          : (inst.strike ?? new Prisma.Decimal(0)).mul(mult).mul(qty);
       } else {
         risk = new Prisma.Decimal(0);
       }
-      addRisk(category, risk);
+      trades.push({ legs: [inst], risk });
     }
+  }
+
+  return trades;
+}
+
+/**
+ * Compute capital-at-risk (buying power effect) for open option positions by wheel category.
+ * Reserves only the cash that would actually be at risk:
+ * - Spreads: reserve spread width only (e.g. bear call spread = 5 points = $500/contract).
+ * - Covered calls: reserve 0 when we own enough stock to deliver if assigned.
+ * - Iron condor/butterfly: the wider of the put and call spread widths (call side 0 if covered by stock).
+ */
+export async function calculateOptionRiskByCategory(accountId: string): Promise<{
+  byCategory: Map<WheelCategory, Prisma.Decimal>;
+  total: Prisma.Decimal;
+}> {
+  const [openInstances, stockLots] = await Promise.all([
+    prisma.strategyInstance.findMany({
+      where: { accountId, instrumentType: "OPTION", status: "OPEN" },
+      include: {
+        underlying: { include: { wheelClassification: true } },
+      },
+      orderBy: [{ strategyGroupId: "asc" }, { createdAt: "asc" }],
+    }),
+    prisma.stockLot.findMany({
+      where: { accountId, remaining: { not: 0 } },
+      select: { underlyingId: true, remaining: true },
+    }),
+  ]);
+
+  const byCategory = new Map<WheelCategory, Prisma.Decimal>();
+  ([...BUCKETS] as WheelCategory[]).forEach((c) =>
+    byCategory.set(c, new Prisma.Decimal(0))
+  );
+
+  for (const { legs, risk } of openTradeRisks(openInstances, stockLots)) {
+    const inst = legs[0];
+    const category = inst.wheelCategoryOverride ?? inst.underlying.wheelClassification?.category ?? DEFAULT_BUCKET;
+    byCategory.set(category, (byCategory.get(category) ?? new Prisma.Decimal(0)).plus(risk));
   }
 
   let total = new Prisma.Decimal(0);
@@ -231,6 +276,8 @@ export async function calculateWheel(accountId: string): Promise<{
   totalValue: Prisma.Decimal;
   cashBalance: Prisma.Decimal;
   cashflowReserve: Prisma.Decimal;
+  /** "market" for a synced broker account (adds up to its net liquidation), else "cost". */
+  basis: "market" | "cost";
 }> {
   // Get the account for manual cash fields
   const account = await prisma.account.findUniqueOrThrow({
@@ -261,9 +308,14 @@ export async function calculateWheel(accountId: string): Promise<{
     }),
     prisma.stockLot.findMany({
       where: { accountId, remaining: { not: 0 } },
+      include: { underlying: { select: { currentPrice: true } } },
     }),
     calculateOptionRiskByCategory(accountId),
   ]);
+
+  // A synced broker account is valued like the broker values it: shares at the
+  // last price, options at their marks, plus cash, which sums to net liquidation.
+  const basis: "market" | "cost" = account.brokerAccountHash && account.lastSyncedAt ? "market" : "cost";
 
   // Build category map: WealthWheelClassification is the primary source
   const classMap = new Map(
@@ -308,23 +360,49 @@ export async function calculateWheel(accountId: string): Promise<{
 
   for (const lot of lots) {
     const category = classMap.get(lot.underlyingId) ?? DEFAULT_BUCKET;
-    const costPerShare = lot.costBasis.div(lot.quantity);
-    const lotValue = costPerShare.mul(lot.remaining);
+    const price = basis === "market" && lot.underlying.currentPrice ? lot.underlying.currentPrice : lot.costBasis.div(lot.quantity);
+    const lotValue = price.mul(lot.remaining);
     categoryTotals.set(category, (categoryTotals.get(category) ?? new Prisma.Decimal(0)).plus(lotValue));
   }
 
-  // Add open-option risk to each category (Speculation, etc.) so risk shows in the wheel
+  // Cash held against open options moves from free money into the option's bucket.
+  // On margin the hold can exceed the cash on hand, so the buckets split the cash
+  // in proportion to their hold; the wheel never shows more money than exists.
+  const cashOnHand = cashBalance.gt(0) ? cashBalance : new Prisma.Decimal(0);
+  // A Schwab-linked account reports exactly how much cash is free (option buying power),
+  // so the held amount is known; our width-based estimate only sets how it splits by bucket.
+  const brokerFree = account.brokerAccountHash && account.syncedBuyingPower != null ? Prisma.Decimal.max(0, account.syncedBuyingPower) : null;
+  const held = brokerFree ? Prisma.Decimal.max(0, cashOnHand.minus(brokerFree)) : Prisma.Decimal.min(cashOnHand, optionRisk.total);
+  const scale = optionRisk.total.gt(0) ? held.div(optionRisk.total) : new Prisma.Decimal(0);
+  let heldForOptions = new Prisma.Decimal(0);
   optionRisk.byCategory.forEach((riskAmount, category) => {
     if (riskAmount.gt(0)) {
-      categoryTotals.set(category, (categoryTotals.get(category) ?? new Prisma.Decimal(0)).plus(riskAmount));
+      const share = riskAmount.mul(scale);
+      heldForOptions = heldForOptions.plus(share);
+      categoryTotals.set(category, (categoryTotals.get(category) ?? new Prisma.Decimal(0)).plus(share));
     }
   });
 
-  // RISK_FREE_MONEY = cash minus total option risk (cash "reserved" against open options)
-  const freeCapitalCash = cashBalance.minus(optionRisk.total);
+  // Open options' net mark (long value minus what it costs to buy back the shorts),
+  // split the same way as the cash held for them; Speculation if nothing is held.
+  if (basis === "market" && account.syncedOptionValue && !account.syncedOptionValue.isZero()) {
+    const optionValue = account.syncedOptionValue;
+    if (optionRisk.total.gt(0)) {
+      optionRisk.byCategory.forEach((riskAmount, category) => {
+        if (riskAmount.gt(0)) {
+          const part = optionValue.mul(riskAmount).div(optionRisk.total);
+          categoryTotals.set(category, (categoryTotals.get(category) ?? new Prisma.Decimal(0)).plus(part));
+        }
+      });
+    } else {
+      categoryTotals.set("SPECULATION", (categoryTotals.get("SPECULATION") ?? new Prisma.Decimal(0)).plus(optionValue));
+    }
+  }
+
+  // RISK_FREE_MONEY = whatever cash isn't held against open options
   categoryTotals.set(
     "RISK_FREE_MONEY",
-    (categoryTotals.get("RISK_FREE_MONEY") ?? new Prisma.Decimal(0)).plus(freeCapitalCash.gt(0) ? freeCapitalCash : new Prisma.Decimal(0))
+    (categoryTotals.get("RISK_FREE_MONEY") ?? new Prisma.Decimal(0)).plus(cashOnHand.minus(heldForOptions))
   );
 
   // Compute totals
@@ -340,7 +418,7 @@ export async function calculateWheel(accountId: string): Promise<{
     return { category, currentValue, targetPct, actualPct, delta };
   });
 
-  return { slices, totalValue, cashBalance, cashflowReserve };
+  return { slices, totalValue, cashBalance, cashflowReserve, basis };
 }
 
 /**

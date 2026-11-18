@@ -198,7 +198,7 @@ export function BlueprintStep({ account, accountId }: { account: LiveAccount | n
   return (
     <div className="space-y-4">
       {account ? <BucketStrip account={account} accountId={accountId} /> : <div className="h-28 rounded-xl bg-border/30 animate-pulse" />}
-      <GoLink href={`/accounts/${accountId}/wheel`}>Open Wealth Wheel</GoLink>
+      <GoLink href={`/accounts/${accountId}`}>Open portfolio</GoLink>
     </div>
   );
 }

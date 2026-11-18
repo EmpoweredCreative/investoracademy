@@ -8,6 +8,7 @@ import { consumeStockLots, createStockLot } from "@/lib/services/fifoLots";
 import { reverseSettlement, settleOptionInstance } from "@/lib/services/premiumSettlement";
 import { adjustCashBalance } from "@/lib/services/cashTracker";
 import { getEnvironmentSnapshotForTrade } from "@/lib/services/disciplineEngine";
+import { resolveTradeKey, tradeKeyOf, tradeKeyWhere } from "@/lib/journal/tradeKey";
 
 export async function GET(
   req: NextRequest,
@@ -18,6 +19,7 @@ export async function GET(
     const { id: accountId } = await params;
     const { searchParams } = new URL(req.url);
     const instrumentType = searchParams.get("type"); // "stock" or "options"
+    const requestedKey = searchParams.get("tradeKey"); // one trade's legs, for its page
 
     const account = await prisma.account.findFirst({ where: { id: accountId, userId } });
     if (!account) {
@@ -32,10 +34,16 @@ export async function GET(
           ? { callPut: { not: null } }
           : {};
 
+    const tradeKey = requestedKey ? await resolveTradeKey(accountId, requestedKey) : null;
+    if (requestedKey && !tradeKey) {
+      return NextResponse.json({ error: "Trade not found" }, { status: 404 });
+    }
+
     const trades = await prisma.journalTrade.findMany({
       where: {
         accountId,
         ...typeFilter,
+        ...(tradeKey ? tradeKeyWhere(tradeKey) : {}),
       },
       include: {
         underlying: {
@@ -86,10 +94,22 @@ export async function GET(
         nrop: nrop !== null ? parseFloat(nrop.toFixed(2)) : null,
         strategyGroupId: trade.strategyInstance?.strategyGroupId ?? null,
         strategyType: trade.strategyInstance?.strategyType ?? null,
+        tradeKey: tradeKeyOf(trade),
       };
     });
 
-    return NextResponse.json(tradesWithCategory);
+    // Which screenshot spots each trade has filled, and how many notes, for the list's badges.
+    const keys = [...new Set(tradesWithCategory.map((t) => t.tradeKey))];
+    const [attachmentKinds, noteCounts] = await Promise.all([
+      prisma.journalAttachment.groupBy({ by: ["tradeKey", "kind"], where: { accountId, tradeKey: { in: keys } } }),
+      prisma.journalNote.groupBy({ by: ["tradeKey"], where: { accountId, tradeKey: { in: keys } }, _count: { _all: true } }),
+    ]);
+    const media = (key: string) => ({
+      kinds: attachmentKinds.filter((a) => a.tradeKey === key).map((a) => a.kind),
+      notes: noteCounts.find((n) => n.tradeKey === key)?._count._all ?? 0,
+    });
+
+    return NextResponse.json(tradesWithCategory.map((t) => ({ ...t, media: media(t.tradeKey) })));
   } catch (error) {
     return handleApiError(error);
   }
@@ -685,18 +705,18 @@ export async function DELETE(
       // 1. Delete the journal trade first (it references the strategy instance)
       await tx.journalTrade.delete({ where: { id: tradeId } });
 
+      // 1b. Its screenshots and notes (keyed by trade, not by foreign key)
+      const tradeKey = tradeKeyOf(existing);
+      await tx.journalAttachment.deleteMany({ where: { accountId, tradeKey } });
+      await tx.journalNote.deleteMany({ where: { accountId, tradeKey } });
+
       if (instanceIdsToDelete.length > 0) {
         // 2. Delete ledger entries linked to these strategy instances
         await tx.ledgerEntry.deleteMany({
           where: { strategyInstanceId: { in: instanceIdsToDelete } },
         });
 
-        // 3. Delete reinvest signals linked to these strategy instances
-        await tx.reinvestSignal.deleteMany({
-          where: { instanceId: { in: instanceIdsToDelete } },
-        });
-
-        // 4. Delete the strategy instances themselves
+        // 3. Delete the strategy instances themselves
         await tx.strategyInstance.deleteMany({
           where: { id: { in: instanceIdsToDelete } },
         });

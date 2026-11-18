@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuth, handleApiError } from "@/lib/api-helpers";
-import { INDICATORS, YIELDS, fredConfigured, getHistory, getYieldCurve } from "@/lib/marketdata/fred";
+import { INDICATORS, YIELDS, fredConfigured, fredOutage, getHistory, getYieldCurve } from "@/lib/marketdata/fred";
 
 /** Economy page data: 2-year history per indicator plus the yield curve. */
 export async function GET() {
@@ -20,7 +20,7 @@ export async function GET() {
       transform: d.transform,
       points: histories[i].status === "fulfilled" ? histories[i].value : [],
     }));
-    return NextResponse.json({ configured: true, series, curve });
+    return NextResponse.json({ configured: true, series, curve, unavailable: fredOutage() });
   } catch (error) {
     return handleApiError(error);
   }

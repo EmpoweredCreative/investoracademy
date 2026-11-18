@@ -5,7 +5,8 @@
  */
 
 import type { InvestingYear } from "./investing";
-import { averageCapital, monthlyRoi, type CapitalItem } from "./capital";
+import type { RoiLine, RoiMonth } from "./accountRoi";
+import type { DebtProgress } from "./debtReduction";
 
 export type StatKey = "cashFlow" | "netWorth" | "roi" | "stockGained" | "debtReduction" | "interest";
 export type StatFormat = "money" | "percent";
@@ -29,6 +30,8 @@ export interface Stat {
   seriesLabels: string[];
   seriesNote: string;
   estimated: boolean;
+  /** Per-account lines behind the headline (ROI only). */
+  breakdown?: RoiLine[];
 }
 
 export interface ScoreboardInput {
@@ -37,8 +40,11 @@ export interface ScoreboardInput {
   personalMonthly: number | null; // Foundation's monthly left-over (null if not set up)
   netWorth: number;
   history: { month: string; netWorth: number; liabilities: number }[];
-  capital: CapitalItem[];
+  /** ROI on account size for each month, from the accounts set to track ROI. */
+  roiMonths: Record<string, RoiMonth>;
   debts: { balance: number; apr: number | null; payment: number }[]; // payment = principal & interest
+  /** Debt paid down, from starting balances and bank readings. */
+  debtProgress?: DebtProgress | null;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -50,6 +56,7 @@ function shift(ym: string, n: number) {
   return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
 }
 const monthName = (ym: string) => FULL[Number(ym.slice(5, 7)) - 1];
+const shortDate = (ymd: string) => `${MONTHS[Number(ymd.slice(5, 7)) - 1]} ${Number(ymd.slice(8, 10))}`;
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 
@@ -86,7 +93,9 @@ export function scoreboard(input: ScoreboardInput): { stats: Stat[]; winning: nu
 
   // 1. Cash flow (personal left-over + investment income)
   const cf = (ym: string) => (income(ym) == null ? null : personal + income(ym)!);
-  const cfJ = judge(cf(ref), cf(prior));
+  // Winning means money left over (positive cash flow), whatever last month was.
+  const cfValue = cf(ref);
+  const cfJ = { change: judge(cfValue, cf(prior)).change, winning: cfValue == null ? null : cfValue > 0 };
   const cashFlow: Stat = {
     key: "cashFlow",
     label: "Cash flow",
@@ -121,31 +130,30 @@ export function scoreboard(input: ScoreboardInput): { stats: Stat[]; winning: nu
     estimated: false,
   };
 
-  // 3. ROI on capital used (buying power effect)
-  const roiFor = (ym: string) => {
-    const inc = income(ym);
-    if (inc == null) return { roi: null as number | null, capital: 0, est: 0 };
-    const cap = averageCapital(input.capital, ym, input.today);
-    return { roi: monthlyRoi(inc, cap.average)?.roi ?? null, capital: cap.average, est: cap.estimatedShare };
-  };
+  // 3. ROI on account size (tracked accounts)
+  const roiFor = (ym: string) => input.roiMonths[ym] ?? null;
   const rRef = roiFor(ref);
   const rPrior = roiFor(prior);
+  const tracked = rRef?.accounts.length ?? 0;
   const roi: Stat = {
     key: "roi",
-    label: "ROI on capital used",
+    label: "ROI on account value",
     format: "percent",
-    value: rRef.roi,
-    previous: rPrior.roi,
-    ...judge(rRef.roi, rPrior.roi),
+    value: rRef?.roi ?? null,
+    previous: rPrior?.roi ?? null,
+    ...judge(rRef?.roi ?? null, rPrior?.roi ?? null),
     period: monthName(ref),
     sub:
-      rRef.roi != null
-        ? `${usd(income(ref) ?? 0)} on ${usd(rRef.capital)} avg buying power · ≈ ${pct(rRef.roi * 12)} a year`
-        : "No capital in use that month",
-    series: yearMonths.map((m) => (isPast(m.month) ? roiFor(m.month).roi : null)),
+      rRef?.roi != null
+        ? `${usd(rRef.income)} on ${usd(rRef.capital)} across ${tracked} account${tracked === 1 ? "" : "s"} · ≈ ${pct(rRef.roi * 12)} a year`
+        : tracked
+          ? "No account value recorded for that month"
+          : "Turn on ROI tracking for an investment account",
+    series: yearMonths.map((m) => (isPast(m.month) ? roiFor(m.month)?.roi ?? null : null)),
     seriesLabels: labels12,
-    seriesNote: "Option income and dividends ÷ average buying power held by open positions.",
-    estimated: rRef.est > 0.5,
+    seriesNote: "Option income and dividends ÷ account value going into the month.",
+    estimated: rRef?.estimated ?? false,
+    breakdown: rRef?.accounts,
   };
 
   // 4. Stock assets gained (cost of shares added)
@@ -169,36 +177,62 @@ export function scoreboard(input: ScoreboardInput): { stats: Stat[]; winning: nu
     estimated: false,
   };
 
-  // 5. Debt reduction (liabilities drop month over month; scheduled principal when history is short)
-  const liab = (ym: string) => hist.get(ym)?.liabilities ?? null;
-  const reduction = (ym: string) => {
-    const before = liab(shift(ym, -1));
-    const after = ym === current ? null : liab(ym);
-    return before != null && after != null ? before - after : null;
-  };
-  const scheduled = debtMonth(input.debts).principal;
-  const redRef = reduction(ref);
-  const redPrior = reduction(prior);
-  const usingSchedule = redRef == null;
-  const debtValue = redRef ?? (input.debts.length ? scheduled : null);
-  const debtReduction: Stat = {
-    key: "debtReduction",
-    label: "Debt reduction",
-    format: "money",
-    value: debtValue,
-    previous: redPrior,
-    ...(usingSchedule ? { change: null, winning: debtValue != null ? debtValue > 0 : null } : judge(redRef, redPrior)),
-    period: usingSchedule ? "Per month" : monthName(ref),
-    sub: usingSchedule
-      ? input.debts.length
-        ? "Principal your current payments retire each month"
-        : "No debt to pay down"
-      : `Debt fell ${usd(redRef!)} in ${monthName(ref)}`,
-    series: yearMonths.map((m) => reduction(m.month)),
-    seriesLabels: labels12,
-    seriesNote: "How much total debt went down each month.",
-    estimated: usingSchedule,
-  };
+  // 5. Debt reduction: from the starting balances and bank readings when there are any,
+  //    else month-end liabilities, else the principal scheduled payments retire.
+  const p = input.debtProgress;
+  let debtReduction: Stat;
+  if (p?.since && input.debts.length) {
+    const refVal = p.months[ref] ?? null;
+    const byMonth = refVal != null;
+    const value = byMonth ? refVal : p.sinceStart;
+    const sinceLabel = shortDate(p.since);
+    debtReduction = {
+      key: "debtReduction",
+      label: "Debt reduction",
+      format: "money",
+      value,
+      previous: byMonth ? (p.months[prior] ?? null) : null,
+      change: byMonth && p.months[prior] != null ? refVal - p.months[prior] : null,
+      // Winning means debt went down.
+      winning: value > 0,
+      period: byMonth ? monthName(ref) : `Since ${sinceLabel}`,
+      sub: `${usd(p.startTotal)} on ${sinceLabel} → ${usd(p.nowTotal)} now` + (byMonth ? ` · ${usd(p.sinceStart)} paid down so far` : ""),
+      series: yearMonths.map((m) => p.months[m.month] ?? null),
+      seriesLabels: labels12,
+      seriesNote: "How much total debt went down each month, from your starting balances and bank balances.",
+      estimated: p.estimated,
+    };
+  } else {
+    const liab = (ym: string) => hist.get(ym)?.liabilities ?? null;
+    const reduction = (ym: string) => {
+      const before = liab(shift(ym, -1));
+      const after = ym === current ? null : liab(ym);
+      return before != null && after != null ? before - after : null;
+    };
+    const scheduled = debtMonth(input.debts).principal;
+    const redRef = reduction(ref);
+    const redPrior = reduction(prior);
+    const usingSchedule = redRef == null;
+    const debtValue = redRef ?? (input.debts.length ? scheduled : null);
+    debtReduction = {
+      key: "debtReduction",
+      label: "Debt reduction",
+      format: "money",
+      value: debtValue,
+      previous: redPrior,
+      ...(usingSchedule ? { change: null, winning: debtValue != null ? debtValue > 0 : null } : judge(redRef, redPrior)),
+      period: usingSchedule ? "Per month" : monthName(ref),
+      sub: usingSchedule
+        ? input.debts.length
+          ? "Principal your current payments retire each month"
+          : "No debt to pay down"
+        : `Debt fell ${usd(redRef!)} in ${monthName(ref)}`,
+      series: yearMonths.map((m) => reduction(m.month)),
+      seriesLabels: labels12,
+      seriesNote: "How much total debt went down each month.",
+      estimated: usingSchedule,
+    };
+  }
 
   // 6. Interest paid to lenders (this month vs last month's balances)
   const now = debtMonth(input.debts);

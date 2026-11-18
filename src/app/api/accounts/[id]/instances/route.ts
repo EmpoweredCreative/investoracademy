@@ -25,7 +25,6 @@ export async function GET(
       include: {
         underlying: true,
         ledgerEntries: true,
-        reinvestSignal: true,
       },
       orderBy: { createdAt: "desc" },
     });

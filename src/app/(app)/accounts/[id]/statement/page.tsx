@@ -50,6 +50,13 @@ interface StockTradeDetail {
 interface SymbolStatement {
   symbol: string;
   underlyingId: string;
+  isCore: boolean;
+
+  wheelIncome: number;
+  premiumAvailable: number;
+  premiumToShares: number;
+  yourCostPerShare: number | null;
+  premiumFundedShares: number;
 
   totalSharesBought: number;
   totalOriginalCost: number;
@@ -309,7 +316,7 @@ export default function AccountStatementPage() {
                     Stock P/L
                   </th>
                   <th className="text-right p-3 font-medium text-muted">
-                    Cost Basis
+                    Cost / Share
                   </th>
                   <th className="text-right p-3 font-medium text-muted">
                     Close Value
@@ -338,6 +345,7 @@ export default function AccountStatementPage() {
                         isExpanded={isExpanded}
                         hasPosition={hasPosition}
                         wasSold={wasSold}
+                        accountId={accountId}
                         onToggle={() =>
                           setExpandedSymbol(isExpanded ? null : s.symbol)
                         }
@@ -400,12 +408,14 @@ function SymbolRow({
   isExpanded,
   hasPosition,
   wasSold,
+  accountId,
   onToggle,
 }: {
   s: SymbolStatement;
   isExpanded: boolean;
   hasPosition: boolean;
   wasSold: boolean;
+  accountId: string;
   onToggle: () => void;
 }) {
   return (
@@ -442,6 +452,11 @@ function SymbolRow({
                 {s.openOptionCount !== 1 ? "s" : ""}
               </Badge>
             ) : null}
+            {s.isCore && s.premiumAvailable > 0 ? (
+              <Badge variant="core">
+                ${fmt(s.premiumAvailable)} to spend
+              </Badge>
+            ) : null}
           </div>
         </td>
 
@@ -470,9 +485,18 @@ function SymbolRow({
           {fmtSigned(s.realizedStockPnl)}
         </td>
 
-        {/* Cost Basis */}
+        {/* Cost / share: net of premium applied, with the price paid underneath */}
         <td className="p-3 text-right">
-          {hasPosition ? `$${fmt(s.currentAdjustedCostBasis)}` : "$0.00"}
+          {hasPosition ? (
+            <>
+              <div className="font-medium">${fmt(s.adjustedCostPerShare)}</div>
+              {s.currentPremiumReduction !== 0 ? (
+                <div className="text-[11px] text-muted">paid ${fmt(s.originalCostPerShare)}</div>
+              ) : null}
+            </>
+          ) : (
+            "—"
+          )}
         </td>
 
         {/* Close Value */}
@@ -548,31 +572,25 @@ function SymbolRow({
                 {/* Cost Basis Tracking */}
                 <div className="space-y-2">
                   <p className="text-xs font-semibold text-muted uppercase tracking-wider">
-                    Cost Basis Adjustments
+                    Cost Basis
                   </p>
                   <div className="space-y-1">
-                    <DetailRow
-                      label="Original Basis"
-                      value={`$${fmt(s.currentOriginalCostBasis)}`}
-                    />
-                    <DetailRow
-                      label="Premium Reduction"
-                      value={
-                        s.currentPremiumReduction > 0
-                          ? `-$${fmt(s.currentPremiumReduction)}`
-                          : "$0.00"
-                      }
-                      valueClass="text-success"
-                    />
-                    <DetailRow
-                      label="Adjusted Basis"
-                      value={`$${fmt(s.currentAdjustedCostBasis)}`}
-                      bold
-                    />
-                    <DetailRow
-                      label="Adj. Cost/Share"
-                      value={`$${fmt(s.adjustedCostPerShare)}`}
-                    />
+                    <DetailRow label="Paid per share" value={`$${fmt(s.originalCostPerShare)}`} />
+                    <DetailRow label="Paid in total" value={`$${fmt(s.currentOriginalCostBasis)}`} />
+                    {s.isCore ? (
+                      <>
+                        <DetailRow label="Wheel income" value={`−$${fmt(s.wheelIncome)}`} valueClass="text-success" />
+                        {s.yourCostPerShare != null ? (
+                          <DetailRow label="Your cost per share" value={`$${fmt(s.yourCostPerShare)}`} bold />
+                        ) : null}
+                      </>
+                    ) : null}
+                    {s.premiumFundedShares > 0 ? (
+                      <DetailRow
+                        label="Shares bought with premium"
+                        value={`${s.premiumFundedShares} ($${fmt(s.premiumToShares)})`}
+                      />
+                    ) : null}
                   </div>
                 </div>
 
@@ -611,6 +629,17 @@ function SymbolRow({
                   </div>
                 </div>
               </div>
+
+              {s.isCore && s.premiumAvailable > 0 ? (
+                <div className="rounded-lg border border-accent/30 bg-accent/5 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+                  <span>
+                    <span className="font-semibold">${fmt(s.premiumAvailable)}</span> of {s.symbol} premium to spend
+                  </span>
+                  <Link href={`/accounts/${accountId}/core`} className="text-accent hover:text-accent-hover">
+                    Core Premium →
+                  </Link>
+                </div>
+              ) : null}
 
               {/* Stock Trades Line Items */}
               {s.stockTrades && s.stockTrades.length > 0 ? (
