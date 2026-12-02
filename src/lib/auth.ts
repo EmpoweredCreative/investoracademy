@@ -4,6 +4,9 @@ import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
 
+/** Single-owner app: there is no sign-up. Accounts are created or reset with scripts/set-password.ts. */
+const MAX_FAILED_LOGINS = 5;
+
 export const authConfig: NextAuthConfig = {
   providers: [
     Credentials({
@@ -16,17 +19,36 @@ export const authConfig: NextAuthConfig = {
         if (!credentials?.email || !credentials?.password) return null;
 
         const user = await prisma.user.findUnique({
-          where: { email: credentials.email as string },
+          where: { email: String(credentials.email).trim().toLowerCase() },
         });
 
         if (!user) return null;
+        // Too many wrong passwords: refuse until the lock expires (no password check at all).
+        if (user.lockedUntil && user.lockedUntil > new Date()) return null;
 
         const isValid = await bcrypt.compare(
           credentials.password as string,
           user.hashedPassword
         );
 
-        if (!isValid) return null;
+        if (!isValid) {
+          const failed = user.failedLogins + 1;
+          await prisma.user.update({
+            where: { id: user.id },
+            data: {
+              failedLogins: failed,
+              // 5 wrong in a row locks sign-in for 15 minutes; each further miss doubles it (max 24h).
+              lockedUntil:
+                failed >= MAX_FAILED_LOGINS
+                  ? new Date(Date.now() + Math.min(24 * 60, 15 * 2 ** (failed - MAX_FAILED_LOGINS)) * 60_000)
+                  : null,
+            },
+          });
+          return null;
+        }
+        if (user.failedLogins > 0 || user.lockedUntil) {
+          await prisma.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null } });
+        }
 
         return {
           id: user.id,

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { signIn } from "next-auth/react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -75,12 +74,6 @@ export default function LoginPage() {
         </Button>
       </form>
 
-      <p className="text-center text-sm text-muted">
-        Don&apos;t have an account?{" "}
-        <Link href="/register" className="text-accent hover:text-accent-hover font-medium">
-          Create one
-        </Link>
-      </p>
     </div>
   );
 }
