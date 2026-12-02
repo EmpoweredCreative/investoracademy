@@ -630,13 +630,18 @@ async function runSync(accountId: string, opts: { full?: boolean }): Promise<Syn
     const optionValue = positions
       .filter((p) => p.instrument.assetType === "OPTION")
       .reduce((s, p) => s + (p.marketValue ?? 0), 0);
-    result.netLiq = bal.liquidationValue ?? null;
+    // Linked futures (Schwab's API has no futures positions, only this combined total).
+    const combined = snapshot.aggregatedBalance?.liquidationValue ?? snapshot.aggregatedBalance?.currentLiquidationValue;
+    const futuresValue = combined != null && bal.liquidationValue != null && Math.abs(combined - bal.liquidationValue) >= 0.5 ? combined - bal.liquidationValue : 0;
+    const totalNetLiq = bal.liquidationValue != null ? bal.liquidationValue + futuresValue : null;
+    result.netLiq = totalNetLiq;
 
     await prisma.account.update({
       where: { id: accountId },
       data: {
         cashBalance: new Prisma.Decimal(cash + (bal.moneyMarketFund ?? 0)),
-        syncedNetLiq: bal.liquidationValue != null ? new Prisma.Decimal(bal.liquidationValue) : null,
+        syncedNetLiq: totalNetLiq != null ? new Prisma.Decimal(totalNetLiq.toFixed(4)) : null,
+        syncedFuturesValue: new Prisma.Decimal(futuresValue.toFixed(4)),
         // availableFunds is option buying power (cash not held for positions); buyingPower is the
         // margin-inflated stock figure, which overstates what's free for an options trader.
         syncedBuyingPower: (bal.availableFunds ?? bal.buyingPower) != null ? new Prisma.Decimal((bal.availableFunds ?? bal.buyingPower)!) : null,
@@ -650,11 +655,11 @@ async function runSync(accountId: string, opts: { full?: boolean }): Promise<Syn
     });
     // A sync in the first days of a month records what the account was worth going in (the
     // ROI base). Later in the month the value already includes that month's gains, so skip it.
-    if (bal.liquidationValue != null && end.getUTCDate() <= 5) {
+    if (totalNetLiq != null && end.getUTCDate() <= 5) {
       const month = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1));
       await prisma.accountValueSnapshot.upsert({
         where: { accountId_month: { accountId, month } },
-        create: { accountId, month, value: new Prisma.Decimal(bal.liquidationValue.toFixed(2)) },
+        create: { accountId, month, value: new Prisma.Decimal(totalNetLiq.toFixed(2)) },
         update: {},
       });
     }

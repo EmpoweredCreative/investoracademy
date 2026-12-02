@@ -70,11 +70,13 @@ export function buildAccountSnapshot(account: SnapshotAccount, quotes: Record<st
 
   // Open options (from the last broker sync) count toward Speculation.
   bucketValues.set("SPECULATION", (bucketValues.get("SPECULATION") ?? 0) + (account.syncedOptionValue?.toNumber() ?? 0));
+  // A linked futures account (a hedge) is risk management: it counts toward Free Money.
+  const futures = account.syncedFuturesValue?.toNumber() ?? 0;
   // Cash and reserve count toward Free Money.
-  bucketValues.set("RISK_FREE_MONEY", (bucketValues.get("RISK_FREE_MONEY") ?? 0) + cash + reserve);
-  // Linked accounts include option market value from the last Schwab sync; equities mark live.
+  bucketValues.set("RISK_FREE_MONEY", (bucketValues.get("RISK_FREE_MONEY") ?? 0) + cash + reserve + futures);
+  // Linked accounts include option and futures value from the last Schwab sync; equities mark live.
   const optionValue = account.syncedOptionValue?.toNumber() ?? 0;
-  const netLiq = holdingsValue + cash + reserve + optionValue;
+  const netLiq = holdingsValue + cash + reserve + optionValue + futures;
   const targets = new Map(account.wheelTargets.map((t) => [t.category as Bucket, t.targetPct.toNumber()]));
 
   return {
@@ -84,6 +86,8 @@ export function buildAccountSnapshot(account: SnapshotAccount, quotes: Record<st
     netLiq,
     cash,
     reserve,
+    /** Linked futures account value (not cash: kept out of the emergency fund). */
+    futures,
     holdingsValue,
     costBasis,
     unrealized: holdingsValue - costBasis,

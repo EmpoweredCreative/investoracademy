@@ -36,7 +36,7 @@ function usePortfolioCurve(account: LiveAccount | null) {
     const unmarked = withShares
       .filter((h) => (series[h.symbol.toUpperCase()]?.length ?? 0) <= 1)
       .reduce((s, h) => s + h.value, 0);
-    const base = account.cash + account.reserve + unmarked;
+    const base = account.cash + account.reserve + (account.futures ?? 0) + unmarked;
     return Array.from({ length: len }, (_, i) =>
       legs.reduce((sum, l) => sum + l.shares * l.pts[l.pts.length - len + i], base)
     );
@@ -73,8 +73,9 @@ export function NetLiqHero({ account }: { account: LiveAccount }) {
               <span className="text-xs text-muted">today</span>
             </div>
           </div>
-          <dl className="grid grid-cols-3 gap-3 text-xs">
+          <dl className={`grid ${account.futures ? "grid-cols-4" : "grid-cols-3"} gap-3 text-xs`}>
             <Stat label="Cash" value={fmtUsd(account.cash + account.reserve, 0)} />
+            {account.futures ? <Stat label="Futures" value={fmtUsd(account.futures, 0)} /> : null}
             <Stat label="Invested" value={fmtUsd(account.holdingsValue, 0)} />
             <Stat
               label="Unrealized"

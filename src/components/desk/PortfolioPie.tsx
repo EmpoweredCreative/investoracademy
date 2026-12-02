@@ -74,8 +74,9 @@ export function PortfolioPie({ account, accountId }: { account: LiveAccount; acc
 
   // ── Data ──
   const cash = account.cash + account.reserve;
-  // Options at market: whatever net liq holds beyond stocks and cash.
-  const optionValue = account.netLiq - account.holdingsValue - cash;
+  const futures = account.futures ?? 0;
+  // Options at market: whatever net liq holds beyond stocks, cash and the futures account.
+  const optionValue = account.netLiq - account.holdingsValue - cash - futures;
   const allocation = useMemo(
     () =>
       buildAllocation(
@@ -411,6 +412,11 @@ export function PortfolioPie({ account, accountId }: { account: LiveAccount; acc
             <p className="mt-3 font-mono text-[11px] text-muted">
               Options {allocation.optionValue < 0 ? "net short " : "+"}
               {money(Math.abs(allocation.optionValue))} at market: in net liq, not drawn. The ring shows their risk.
+            </p>
+          )}
+          {Math.abs(futures) >= 1 && (
+            <p className="mt-3 font-mono text-[11px] text-muted">
+              Futures account {money(futures)}: in net liq, not drawn.
             </p>
           )}
           <p className="mt-3 font-mono text-[11px] text-muted">

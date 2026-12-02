@@ -27,6 +27,8 @@ export interface LiveAccount {
   netLiq: number;
   cash: number;
   reserve: number;
+  /** Linked futures account (Schwab), included in net liq. */
+  futures: number;
   holdingsValue: number;
   costBasis: number;
   unrealized: number;

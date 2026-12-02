@@ -308,6 +308,7 @@ model Account {
   syncedBuyingPower  Decimal?      @db.Decimal(14, 4)
   syncedDayPnl       Decimal?      @db.Decimal(14, 4)
   syncedOptionValue  Decimal?      @db.Decimal(14, 4) // Net option market value at last sync (included in net liq)
+  syncedFuturesValue Decimal?      @db.Decimal(14, 4) // Linked futures account at last sync (Schwab's combined value minus brokerage), included in net liq
 
   user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   brokerConnection   BrokerConnection? @relation(fields: [brokerConnectionId], references: [id], onDelete: SetNull)

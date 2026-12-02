@@ -45,6 +45,8 @@ export interface SchwabBalances {
 }
 
 export interface SchwabAccount {
+  /** Brokerage plus linked accounts (e.g. futures): what thinkorswim shows as Net Liq. */
+  aggregatedBalance?: { liquidationValue?: number; currentLiquidationValue?: number };
   securitiesAccount: {
     type: string;
     accountNumber: string;

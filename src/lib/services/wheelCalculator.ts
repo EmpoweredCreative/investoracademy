@@ -404,6 +404,10 @@ export async function calculateWheel(accountId: string): Promise<{
     "RISK_FREE_MONEY",
     (categoryTotals.get("RISK_FREE_MONEY") ?? new Prisma.Decimal(0)).plus(cashOnHand.minus(heldForOptions))
   );
+  // A linked futures account (a hedge) is risk management money at market value.
+  if (basis === "market" && account.syncedFuturesValue && !account.syncedFuturesValue.isZero()) {
+    categoryTotals.set("RISK_FREE_MONEY", categoryTotals.get("RISK_FREE_MONEY")!.plus(account.syncedFuturesValue));
+  }
 
   // Compute totals
   let totalValue = new Prisma.Decimal(0);
