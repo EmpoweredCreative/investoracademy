@@ -79,7 +79,7 @@ export function PayoffPlanner({ items, debts, today }: { items: DebtAnalysis[]; 
               aria-checked={strategy === s.value}
               onClick={() => setStrategy(s.value)}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                strategy === s.value ? "bg-accent text-white" : "text-muted hover:text-foreground"
+                strategy === s.value ? "bg-accent text-on-accent" : "text-muted hover:text-foreground"
               }`}
             >
               <s.icon className="w-4 h-4" />

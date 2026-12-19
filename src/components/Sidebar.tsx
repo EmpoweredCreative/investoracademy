@@ -120,21 +120,22 @@ export default function Sidebar() {
 
   return (
     <aside
-      className={`fixed left-0 top-0 h-full bg-card border-r border-border flex flex-col z-40 overflow-x-hidden transition-[width] duration-200 ease-out ${
+      className={`fixed left-0 top-0 h-full bg-background border-r border-border flex flex-col z-40 overflow-x-hidden transition-[width] duration-200 ease-out ${
         collapsed ? "w-16" : "w-64"
       }`}
     >
       {/* Logo + collapse toggle */}
-      <div className={`border-b border-border flex flex-col ${collapsed ? "p-2 items-center gap-2" : "p-6"}`}>
+      <div className={`border-b border-border flex flex-col ${collapsed ? "p-2 items-center gap-2" : "pl-6 pr-3 py-3"}`}>
         <div className={`flex items-center ${collapsed ? "flex-col justify-center" : "gap-2"} w-full`}>
           <Link
             href="/dashboard"
-            className={collapsed ? "flex justify-center" : "min-w-0 flex-1"}
+            className={collapsed ? "flex justify-center" : "shrink-0 rounded-lg"}
           >
             {collapsed ? (
-              <BrandMark height={28} alt={APP_NAME} />
+              <BrandMark height={28} alt={`${APP_NAME} home`} />
             ) : (
-              <Wordmark className="max-w-[160px]" />
+              // Brand guide: desktop navigation image box is 180 × 60, 24px from the left edge.
+              <Wordmark className="w-[180px]" alt={`${APP_NAME} home`} />
             )}
           </Link>
           {!collapsed && (

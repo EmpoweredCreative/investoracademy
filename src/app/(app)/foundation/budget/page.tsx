@@ -39,7 +39,7 @@ export default function BudgetPage() {
               <Tile
                 label="Loan payments"
                 value={fmtMoney(s.debt.paymentsMonthly)}
-                hint={<Link href="/foundation/debt" className="text-accent hover:underline">From your debts</Link>}
+                hint={<Link href="/stewardship/debt" className="text-accent hover:underline">From your debts</Link>}
               />
               {s.hasBusiness ? (
                 <Tile label="Tax reserve" value={fmtMoney(s.cashFlow.taxReserve)} hint="estimate · see note below" />
@@ -69,7 +69,7 @@ export default function BudgetPage() {
                 ) : (
                   <>
                     owner draws and distributions. Enter your{" "}
-                    <Link href="/foundation/business" className="text-accent underline">
+                    <Link href="/stewardship/budget?kind=business" className="text-accent underline">
                       business P&amp;L
                     </Link>{" "}
                     to base it on actual profit

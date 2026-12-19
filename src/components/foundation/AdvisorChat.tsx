@@ -227,7 +227,7 @@ export function AdvisorChat({ hasBusiness, onRecordsChanged }: { hasBusiness: bo
         {messages.length === 0 && (
           <div className="py-6 space-y-4">
             <p className="text-sm text-muted max-w-xl">
-              Ask anything about your money. I can see the numbers you&apos;ve entered in Foundation, run payoff, mortgage and
+              Ask anything about your money. I can see the numbers you&apos;ve entered in Stewardship, run payoff, mortgage and
               savings scenarios, and suggest updates for you to confirm. You can also attach a statement and I&apos;ll read the
               balance for you.
             </p>
@@ -249,7 +249,7 @@ export function AdvisorChat({ hasBusiness, onRecordsChanged }: { hasBusiness: bo
         {messages.map((m, mi) =>
           m.role === "user" ? (
             <div key={m.id ?? mi} className="flex justify-end">
-              <div className="max-w-[80%] rounded-2xl rounded-br-md bg-accent text-white px-3.5 py-2 text-sm whitespace-pre-wrap">
+              <div className="max-w-[80%] rounded-2xl rounded-br-md bg-accent text-on-accent px-3.5 py-2 text-sm whitespace-pre-wrap">
                 {m.kind === "statement" && <Paperclip className="inline w-3.5 h-3.5 mr-1 -mt-0.5" />}
                 {m.content}
               </div>

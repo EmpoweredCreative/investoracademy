@@ -72,7 +72,7 @@ export function ChartPanel({
                   type="button"
                   onClick={() => setInterval(i.value)}
                   className={`text-xs font-medium rounded-md px-2.5 py-1 transition-colors ${
-                    interval === i.value ? "bg-accent text-white" : "text-muted hover:text-foreground"
+                    interval === i.value ? "bg-accent text-on-accent" : "text-muted hover:text-foreground"
                   }`}
                 >
                   {i.label}

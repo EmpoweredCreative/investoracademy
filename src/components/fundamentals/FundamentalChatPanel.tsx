@@ -323,7 +323,7 @@ export function FundamentalChatPanel({
           {messages.map((m, i) =>
             m.role === "user" ? (
               <div key={m.id ?? i} className="flex flex-col items-end gap-1">
-                <div className="max-w-[85%] rounded-2xl rounded-br-md bg-accent text-white px-3.5 py-2 text-sm whitespace-pre-wrap">
+                <div className="max-w-[85%] rounded-2xl rounded-br-md bg-accent text-on-accent px-3.5 py-2 text-sm whitespace-pre-wrap">
                   {m.content}
                 </div>
                 {getBuiltinLens(m.lens) && (
@@ -449,7 +449,7 @@ export function FundamentalChatPanel({
           <button
             type="submit"
             disabled={disabled || busy || !input.trim()}
-            className="grid place-items-center w-8 h-8 shrink-0 rounded-xl bg-accent text-white transition-opacity disabled:opacity-35"
+            className="grid place-items-center w-8 h-8 shrink-0 rounded-xl bg-accent text-on-accent transition-opacity disabled:opacity-35"
             aria-label="Send"
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" />}

@@ -251,7 +251,7 @@ function EventPill({ now }: { now: number }) {
   const tone = released
     ? "border-success/40 bg-success/10 text-foreground"
     : imminent
-      ? "border-warning bg-warning text-white pulse-ring"
+      ? "border-warning bg-warning text-on-accent pulse-ring"
       : soon
         ? "border-warning/50 bg-warning/15 text-foreground"
         : "border-accent/40 bg-accent/10 text-foreground";
@@ -266,7 +266,7 @@ function EventPill({ now }: { now: number }) {
     >
       <span key={`${i}:${released}`} className="slide-in flex min-w-0 items-center gap-1.5">
         <Icon className="w-3.5 h-3.5 shrink-0" />
-        {justOut && <span className="rounded bg-success px-1 text-[9px] font-bold uppercase tracking-wider text-white">Just out</span>}
+        {justOut && <span className="rounded bg-success px-1 text-[9px] font-bold uppercase tracking-wider text-on-accent">Just out</span>}
         <span className="truncate max-w-[14rem]">{event.label}</span>
         <span className="num whitespace-nowrap">
           {released ? (

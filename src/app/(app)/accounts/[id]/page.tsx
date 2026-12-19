@@ -1297,7 +1297,7 @@ export default function AccountDetailPage() {
                                                           <button
                                                             onClick={() => saveOptionClose(leg.journalTradeId!)}
                                                             disabled={savingOption}
-                                                            className="px-3 py-1.5 text-xs font-medium bg-accent text-white rounded hover:bg-accent/90 transition-colors disabled:opacity-50"
+                                                            className="px-3 py-1.5 text-xs font-medium bg-accent text-on-accent rounded hover:bg-accent/90 transition-colors disabled:opacity-50"
                                                           >
                                                             {savingOption ? "Saving…" : "Confirm Close"}
                                                           </button>
@@ -1418,7 +1418,7 @@ export default function AccountDetailPage() {
                                                 <button
                                                   onClick={() => saveOptionClose(ot.journalTradeId!)}
                                                   disabled={savingOption}
-                                                  className="px-3 py-1.5 text-xs font-medium bg-accent text-white rounded hover:bg-accent/90 transition-colors disabled:opacity-50"
+                                                  className="px-3 py-1.5 text-xs font-medium bg-accent text-on-accent rounded hover:bg-accent/90 transition-colors disabled:opacity-50"
                                                 >
                                                   {savingOption ? "Saving…" : "Confirm Close"}
                                                 </button>

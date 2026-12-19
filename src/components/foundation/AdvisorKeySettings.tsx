@@ -47,7 +47,7 @@ export function AdvisorKeySettings() {
       <CardHeader>
         <CardTitle>Your own AI key for the advisor (optional)</CardTitle>
         <CardDescription>
-          The Foundation advisor includes {FIRST_MONTH_LIMIT} messages in your first month and {MONTHLY_LIMIT} a month after that.
+          Foresight, the AI advisor, includes {FIRST_MONTH_LIMIT} messages in your first month and {MONTHLY_LIMIT} a month after that.
           Add your own API key for unlimited messages, billed to your own account (typically a few cents per message).
         </CardDescription>
       </CardHeader>

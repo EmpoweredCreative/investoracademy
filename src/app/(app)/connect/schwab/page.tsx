@@ -195,7 +195,7 @@ function Stepper({ current }: { current: number }) {
             <span className={`flex items-center gap-1.5 text-xs ${active ? "text-foreground font-semibold" : "text-muted"}`}>
               <span
                 className={`grid place-items-center w-4 h-4 rounded-full text-[9px] font-bold ${
-                  done ? "bg-accent text-white" : active ? "border-2 border-accent text-accent" : "border border-border"
+                  done ? "bg-accent text-on-accent" : active ? "border-2 border-accent text-accent" : "border border-border"
                 }`}
               >
                 {done ? <Check className="w-2.5 h-2.5" /> : i + 1}

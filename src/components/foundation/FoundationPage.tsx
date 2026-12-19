@@ -30,9 +30,9 @@ export function FoundationPage({
     <div className="space-y-6">
       <div className="rise-in">
         {back && (
-          <Link href="/foundation" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
+          <Link href="/stewardship" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
             <ArrowLeft className="w-4 h-4" />
-            Foundation
+            Stewardship
           </Link>
         )}
         <h1 className="text-3xl font-semibold tracking-tight mt-2">{title}</h1>

@@ -37,7 +37,8 @@ export default function LoginPage() {
   return (
     <div className="space-y-8">
       <div className="text-center">
-        <div className="mx-auto mb-6 w-56">
+        {/* Brand guide: centered sign-in image box is 240 × 80. */}
+        <div className="mx-auto mb-6 w-60">
           <Wordmark />
         </div>
         <h1 className="text-2xl font-bold">Welcome back</h1>
@@ -70,9 +71,11 @@ export default function LoginPage() {
         />
 
         <Button type="submit" loading={loading} className="w-full">
-          Sign In
+          Sign in
         </Button>
       </form>
+
+      <p className="font-story text-center text-lg text-accent">See clearly. Steward wisely.</p>
 
     </div>
   );

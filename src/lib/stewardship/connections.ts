@@ -11,6 +11,7 @@ import { addDays, dbDate, fromDbDate, todayIn } from "./months";
 import { ownedBudget, StewardshipError } from "./service";
 import {
   listSources,
+  mercurySources,
   mercuryTransactions,
   PROVIDERS,
   ProviderError,
@@ -133,6 +134,13 @@ export async function syncBudget(userId: string, budgetId: string, f: typeof fet
     const from = a.lastSyncAt ? addDays(a.lastSyncAt.toISOString().slice(0, 10), -OVERLAP_DAYS) : fromDbDate(a.since)!;
     try {
       if (provider === "mercury") {
+        // The balance is read separately so a balance hiccup never blocks transactions.
+        const acct = await mercurySources(token, f)
+          .then((list) => list.find((x) => x.externalId === a.externalId))
+          .catch(() => undefined);
+        if (acct?.balance != null) {
+          await prisma.budgetSourceAssignment.update({ where: { id: a.id }, data: { balance: BigInt(acct.balance), balanceAt: new Date() } });
+        }
         for (const t of await mercuryTransactions(token, a.externalId, from, f)) {
           const key = { budgetId_source_externalId: { budgetId, source: "mercury", externalId: t.externalId } };
           const existing = await prisma.budgetTransaction.findUnique({ where: key });

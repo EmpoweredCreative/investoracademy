@@ -17,19 +17,19 @@ export function Button({
   ...props
 }: ButtonProps) {
   const baseClasses =
-    "inline-flex items-center justify-center font-medium rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-accent/50 disabled:opacity-50 disabled:pointer-events-none";
+    "inline-flex items-center justify-center font-semibold rounded-lg transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50 disabled:pointer-events-none";
 
   const variantClasses = {
-    primary: "bg-accent text-white hover:bg-accent-hover",
-    secondary: "bg-card border border-border text-foreground hover:bg-card-hover",
+    primary: "bg-accent text-on-accent hover:bg-accent-hover",
+    secondary: "bg-card border border-accent text-accent hover:bg-card-hover",
     ghost: "text-muted hover:text-foreground hover:bg-card-hover",
     danger: "bg-danger/10 text-danger hover:bg-danger/20 border border-danger/20",
   };
 
   const sizeClasses = {
     sm: "text-xs px-3 py-1.5 gap-1.5",
-    md: "text-sm px-4 py-2.5 gap-2",
-    lg: "text-base px-6 py-3 gap-2",
+    md: "text-sm px-4 py-2.5 gap-2 min-h-11",
+    lg: "text-base px-6 py-3 gap-2 min-h-12",
   };
 
   return (

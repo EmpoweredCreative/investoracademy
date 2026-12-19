@@ -32,10 +32,10 @@ export function ProfileSettings() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Foundation profile</CardTitle>
+        <CardTitle>Money profile</CardTitle>
         <CardDescription>How you earn your money. Business owners also get business tools and a tax-reserve estimate.</CardDescription>
       </CardHeader>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Foundation profile">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Money profile">
         {PROFILE_OPTIONS.map((o) => (
           <button
             key={o.value}

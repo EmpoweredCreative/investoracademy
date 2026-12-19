@@ -50,11 +50,11 @@ export function attentionItems(input: {
         key: "overspending",
         severity: "danger",
         message: `Spending is ${usd(-f.cashFlow.monthly)}/mo more than you bring home`,
-        href: "/foundation/budget",
+        href: "/stewardship/budget",
       });
     }
     for (const d of f.debt.items.filter((x) => x.notPayingDown)) {
-      items.push({ key: `stuck:${d.id}`, severity: "danger", message: `${d.lender}: the payment doesn't cover the interest`, href: "/foundation/debt" });
+      items.push({ key: `stuck:${d.id}`, severity: "danger", message: `${d.lender}: the payment doesn't cover the interest`, href: "/stewardship/debt" });
     }
   }
 
@@ -74,7 +74,7 @@ export function attentionItems(input: {
       key: "utilization",
       severity: "warning",
       message: `Credit cards are ${Math.round(f.debt.utilization * 100)}% used. Under 30% helps your score`,
-      href: "/foundation/debt",
+      href: "/stewardship/debt",
     });
   }
 
@@ -85,7 +85,7 @@ export function attentionItems(input: {
       key: "stale",
       severity: "warning",
       message: `Update ${stale.length} debt balance${stale.length > 1 ? "s" : ""} (last checked over ${STALE_BALANCE_DAYS} days ago)`,
-      href: "/foundation/debt",
+      href: "/stewardship/debt",
     });
   }
 
@@ -102,7 +102,7 @@ export function attentionItems(input: {
       key: "emergency",
       severity: "info",
       message: `Emergency fund is ${usd(f.emergencyFund.gap)} short${months != null ? `, about ${months} month${months === 1 ? "" : "s"} at your surplus` : ""}`,
-      href: "/foundation/net-worth",
+      href: "/stewardship/net-worth",
     });
   }
 

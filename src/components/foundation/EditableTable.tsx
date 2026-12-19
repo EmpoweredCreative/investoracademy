@@ -211,7 +211,7 @@ export function EditableTable<T extends { id: string }>({
         onConfirm={confirmDelete}
         onCancel={() => setDeleting(null)}
       >
-        This removes it from your Foundation totals.
+        This removes it from your totals.
       </ConfirmDialog>
     </div>
   );

@@ -156,6 +156,8 @@ export function budgetDTO(b: BudgetRow) {
     revision: b.revision,
     activatedAt: b.activatedAt?.toISOString() ?? null,
     origin: b.origin,
+    cashBalance: toMinor(b.cashBalance),
+    cashBalanceAsOf: fromDbDate(b.cashBalanceAsOf),
     updatedAt: b.updatedAt.toISOString(),
   };
 }
@@ -245,6 +247,8 @@ export const budgetPatchSchema = z.object({
   carryover: z.boolean().optional(),
   estimatedIncome: z.number().int().nonnegative().nullable().optional(),
   status: z.enum(["DRAFT", "ARCHIVED"]).optional(),
+  cashBalance: z.number().int().min(-1e13).max(1e13).nullable().optional(),
+  cashBalanceAsOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 
 export async function updateBudget(userId: string, budgetId: string, patch: z.input<typeof budgetPatchSchema>) {
@@ -258,6 +262,8 @@ export async function updateBudget(userId: string, budgetId: string, patch: z.in
       ...(p.carryover !== undefined ? { carryover: p.carryover } : {}),
       ...(p.estimatedIncome !== undefined ? { estimatedIncome: toDb(p.estimatedIncome) } : {}),
       ...(p.status !== undefined ? { status: p.status } : {}),
+      ...(p.cashBalance !== undefined ? { cashBalance: toDb(p.cashBalance) } : {}),
+      ...(p.cashBalanceAsOf !== undefined ? { cashBalanceAsOf: p.cashBalanceAsOf ? dbDate(p.cashBalanceAsOf) : null } : {}),
     },
   });
   return budgetDTO(row);
@@ -291,6 +297,10 @@ export async function loadBudget(userId: string, budgetId: string, opts: { from?
     prisma.budgetReviewItem.count({ where: { budgetId, status: "open" } }),
     prisma.budgetInvoice.findMany({ where: { budgetId }, orderBy: { dueOn: "asc" } }),
   ]);
+  const banks = await prisma.budgetSourceAssignment.findMany({
+    where: { budgetId, balance: { not: null } },
+    select: { label: true, balance: true, balanceAt: true },
+  });
   const parents = new Set(txns.filter((t) => t.splitParentId).map((t) => t.splitParentId!));
   return {
     budget: budgetDTO(budget),
@@ -311,6 +321,8 @@ export async function loadBudget(userId: string, budgetId: string, opts: { from?
       supersedes: i.supersedes,
     })),
     openReviewItems: reviewCount,
+    /** Bank balances from assigned accounts; the cash forecast starts here when present. */
+    bankBalances: banks.map((x) => ({ label: x.label, balance: Number(x.balance), asOf: x.balanceAt?.toISOString() ?? null })),
   };
 }
 export type LoadedBudget = Awaited<ReturnType<typeof loadBudget>>;
@@ -640,6 +652,7 @@ export async function mergeLines(userId: string, budgetId: string, sourceId: str
   checkRevision(budget.revision, expectedRevision);
   if (sourceId === targetId) throw new StewardshipError("Pick a different line to merge into.");
   const [a, b] = await Promise.all([ownedLine(userId, budgetId, sourceId), ownedLine(userId, budgetId, targetId)]);
+  await snapshot(budgetId, "before-merge");
   const { monthlyEquivalent } = await import("./plan");
   let amount: bigint | null;
   let schedule = b.schedule;
@@ -849,4 +862,24 @@ export async function addNote(userId: string, budgetId: string, body: string, mo
 export async function deleteNote(userId: string, budgetId: string, noteId: string) {
   await ownedBudget(userId, budgetId);
   await prisma.budgetNote.deleteMany({ where: { id: noteId, budgetId } });
+}
+
+// ─── Review items ────────────────────────────────────────────
+
+/** Settle a review item. Migration items apply the chosen option; import and match items are marked handled. */
+export async function resolveReviewItem(userId: string, budgetId: string, itemId: string, choice: string, amount?: number) {
+  await ownedBudget(userId, budgetId);
+  const item = await prisma.budgetReviewItem.findFirst({ where: { id: itemId, budgetId } });
+  if (!item) throw new StewardshipError("Review item not found", 404, "NOT_FOUND");
+  if (item.status !== "open") return { ok: true };
+  if (item.kind === "migration" && choice !== "dismiss") {
+    const { resolveMigrationItem } = await import("./migrate");
+    await resolveMigrationItem(userId, budgetId, itemId, choice, amount);
+    return { ok: true };
+  }
+  await prisma.budgetReviewItem.update({
+    where: { id: item.id },
+    data: { status: choice === "dismiss" ? "dismissed" : "resolved", resolvedAt: new Date(), resolution: { choice } },
+  });
+  return { ok: true };
 }

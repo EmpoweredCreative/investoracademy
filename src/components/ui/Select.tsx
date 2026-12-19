@@ -17,8 +17,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         )}
         <select
           ref={ref}
-          className={`w-full px-3 py-2.5 bg-background border rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent/50 focus:border-accent transition-colors appearance-none ${
-            error ? "border-danger" : "border-border"
+          className={`w-full min-h-11 px-3 py-2.5 bg-card border rounded-lg text-sm text-foreground focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus focus:border-accent transition-colors appearance-none ${
+            error ? "border-danger" : "border-input-border"
           } ${className}`}
           {...props}
         >

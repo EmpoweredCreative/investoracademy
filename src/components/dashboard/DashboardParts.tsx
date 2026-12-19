@@ -192,7 +192,7 @@ export function NetWorthHero({ d }: { d: DashboardData }) {
           </div>
           <TrendChart points={history} sample={!realHistory} />
           <div className="mt-3 flex justify-end">
-            <Link href="/foundation/net-worth" className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:gap-2 transition-all">
+            <Link href="/stewardship/net-worth" className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:gap-2 transition-all">
               See the full balance sheet <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
@@ -278,9 +278,9 @@ function TrendChart({ points, sample }: { points: { month: string; netWorth: num
 
 const ACTIONS = [
   { href: "/traders-corner", label: "Start today's routine", icon: ListChecks },
-  { href: "/foundation/advisor", label: "Ask the advisor", icon: Sparkles },
-  { href: "/foundation/debt", label: "Update a balance", icon: CreditCard },
-  { href: "/foundation/budget", label: "Add a bill", icon: Receipt },
+  { href: "/stewardship/foresight", label: "Ask the advisor", icon: Sparkles },
+  { href: "/stewardship/debt", label: "Update a balance", icon: CreditCard },
+  { href: "/stewardship/budget", label: "Add a bill", icon: Receipt },
   { href: "/traders-corner/economy", label: "Economy", icon: Landmark },
 ];
 
@@ -421,16 +421,16 @@ export function FoundationSnapshot({ d }: { d: DashboardData }) {
 
   return (
     <SnapshotShell
-      title="Foundation"
+      title="Stewardship"
       icon={Layers}
-      href="/foundation"
+      href="/stewardship"
       sample={sample}
       delay={220}
       cta={
         <>
           <span className="text-sm">See your real numbers here.</span>
-          <Link href="/foundation">
-            <Button size="sm">Set up Foundation</Button>
+          <Link href="/stewardship">
+            <Button size="sm">Create a budget</Button>
           </Link>
         </>
       }
@@ -681,7 +681,7 @@ export function InvestingYearPanel({ y: real }: { y: InvestingYear }) {
                 role="radio"
                 aria-checked={withProjection === o.v}
                 onClick={() => setWithProjection(o.v)}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${withProjection === o.v ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${withProjection === o.v ? "bg-accent text-on-accent" : "text-muted hover:text-foreground"}`}
               >
                 {o.l}
               </button>

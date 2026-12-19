@@ -49,7 +49,7 @@ function ResearchHub() {
               onClick={() => setTab(key)}
               aria-current={tab === key ? "page" : undefined}
               className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                tab === key ? "bg-accent text-white" : "text-muted hover:text-foreground"
+                tab === key ? "bg-accent text-on-accent" : "text-muted hover:text-foreground"
               }`}
             >
               <Icon className="w-3.5 h-3.5" />

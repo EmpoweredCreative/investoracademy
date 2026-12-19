@@ -74,7 +74,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     sourceNoun: "account",
     credentialHelp:
       "In Mercury, open Settings → API Tokens → Create an API Token and choose Read Only. Read-only tokens can't move money and don't need an IP allowlist.",
-    unverified: ["Mercury's docs don't state whether money out is negative. Check the first sync's preview; you can flip the sign per account."],
+    unverified: ["Mercury's docs don't state whether money out is negative. Eloway treats negative amounts as money out. Check a few transactions after the first sync before relying on totals."],
     backgroundRefresh: "Refreshes when you open the budget or press Sync. Mercury webhooks exist but aren't set up here yet.",
   },
   tillage: {

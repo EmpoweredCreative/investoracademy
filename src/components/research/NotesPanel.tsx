@@ -39,9 +39,9 @@ const SCORES: { group: string; items: { key: ScoreKey; label: string; hint: stri
 ];
 
 const VERDICTS = [
-  { key: "PASS", label: "Pass", cls: "bg-success text-white border-success" },
-  { key: "WATCH", label: "Watch", cls: "bg-warning text-white border-warning" },
-  { key: "REJECT", label: "Reject", cls: "bg-danger text-white border-danger" },
+  { key: "PASS", label: "Pass", cls: "bg-success text-on-accent border-success" },
+  { key: "WATCH", label: "Watch", cls: "bg-warning text-on-accent border-warning" },
+  { key: "REJECT", label: "Reject", cls: "bg-danger text-on-accent border-danger" },
 ];
 
 /** Your own research record: verdict, scores and notes. */
@@ -123,7 +123,7 @@ export function NotesPanel({
                       aria-checked={form[item.key] === n}
                       onClick={() => set(item.key, form[item.key] === n ? null : n)}
                       className={`w-7 h-7 rounded-lg text-xs font-semibold border transition-colors ${
-                        (form[item.key] ?? 0) >= n ? "bg-accent text-white border-accent" : "border-border text-muted hover:text-foreground"
+                        (form[item.key] ?? 0) >= n ? "bg-accent text-on-accent border-accent" : "border-border text-muted hover:text-foreground"
                       }`}
                     >
                       {n}

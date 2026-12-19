@@ -1,6 +1,5 @@
 import {
   Activity,
-  Building2,
   FileSpreadsheet,
   CreditCard,
   Scale,
@@ -14,7 +13,7 @@ import {
   Microscope,
   RefreshCcw,
   Sparkles,
-  Layers,
+  Sprout,
   CandlestickChart,
   type LucideIcon,
 } from "lucide-react";
@@ -45,7 +44,7 @@ export interface ToolGroup {
 }
 
 export interface Section {
-  key: "foundation" | "traders-corner";
+  key: "stewardship" | "traders-corner";
   label: string;
   tagline: string;
   href: string;
@@ -55,22 +54,23 @@ export interface Section {
   groups: ToolGroup[];
 }
 
-export const FOUNDATION: Section = {
-  key: "foundation",
-  label: "Foundation",
-  tagline: "Your budget, debt and net worth — the base everything else is built on.",
-  href: "/foundation",
-  icon: Layers,
+export const STEWARDSHIP: Section = {
+  key: "stewardship",
+  label: "Stewardship",
+  tagline: "Budgets, cash flow, debt and net worth: see what's ahead and steward it well.",
+  href: "/stewardship",
+  icon: Sprout,
   scope: "global",
   groups: [
     {
-      label: "Your money",
+      label: "Budgets",
       tools: [
         {
-          slug: "budget",
-          label: "Monthly Budget",
-          description: "Your income and regular bills, and what's left over each month.",
+          slug: "",
+          label: "Budgets",
+          description: "Personal and business budgets: plan, actuals, cash flow and forecast.",
           icon: Calculator,
+          href: "/stewardship",
         },
         {
           slug: "debt",
@@ -90,8 +90,8 @@ export const FOUNDATION: Section = {
       label: "Plan",
       tools: [
         {
-          slug: "advisor",
-          label: "Advisor",
+          slug: "foresight",
+          label: "Foresight",
           description: "Talk through decisions with an AI advisor, using your own numbers.",
           icon: Sparkles,
         },
@@ -109,20 +109,11 @@ export const FOUNDATION: Section = {
         },
       ],
     },
-    {
-      label: "Business",
-      tools: [
-        {
-          slug: "business",
-          label: "Business P&L",
-          description: "Revenue and expenses side by side for three months, with one-time items separated.",
-          icon: Building2,
-          businessOnly: true,
-        },
-      ],
-    },
   ],
 };
+
+/** @deprecated Foundation became Stewardship. Kept so the preserved Foundation hub still compiles. */
+export const FOUNDATION = STEWARDSHIP;
 
 export const TRADERS_CORNER: Section = {
   key: "traders-corner",
@@ -160,7 +151,7 @@ export const TRADERS_CORNER: Section = {
   ],
 };
 
-export const SECTIONS: Section[] = [FOUNDATION, TRADERS_CORNER];
+export const SECTIONS: Section[] = [STEWARDSHIP, TRADERS_CORNER];
 
 export function sectionTools(section: Section): SectionTool[] {
   return section.groups.flatMap((g) => g.tools);
@@ -176,7 +167,8 @@ export function toolHref(section: Section, tool: SectionTool, accountId: string 
 
 /** Which section owns the current path, if any. */
 export function activeSection(pathname: string): Section | null {
-  if (pathname === FOUNDATION.href || pathname.startsWith(FOUNDATION.href + "/")) return FOUNDATION;
+  // /foundation links redirect to Stewardship (next.config.ts); the check keeps the sidebar right meanwhile.
+  if (pathname === STEWARDSHIP.href || pathname.startsWith(STEWARDSHIP.href + "/") || pathname.startsWith("/foundation")) return STEWARDSHIP;
   if (
     pathname === TRADERS_CORNER.href ||
     pathname.startsWith(TRADERS_CORNER.href + "/") ||

@@ -1438,6 +1438,9 @@ model Budget {
   setupStep       String       @default("type")
   /// Unused plan amounts carry into the next month when on.
   carryover       Boolean      @default(false)
+  /// Starting balance for the dated cash forecast when no bank account is assigned (entered by the user).
+  cashBalance     BigInt?
+  cashBalanceAsOf DateTime?    @db.Date
   /// Bumped on every plan change; used for tab-conflict and stale-proposal checks.
   revision        Int          @default(0)
   activatedAt     DateTime?
@@ -1705,6 +1708,9 @@ model BudgetSourceAssignment {
   /// Earliest date to read; later syncs re-read a short overlap.
   since        DateTime  @db.Date
   lastSyncAt   DateTime?
+  /// Current balance reported by the provider at the last sync (bank accounts only).
+  balance      BigInt?
+  balanceAt    DateTime?
   createdAt    DateTime  @default(now())
 
   budget     Budget                @relation(fields: [budgetId], references: [id], onDelete: Cascade)

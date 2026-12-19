@@ -6,11 +6,11 @@ import { BUILTIN_LENS_KEYS, LENSES, type BuiltinLensKey } from "@/lib/research/l
 
 /** Static class names per lens so Tailwind picks them up. */
 export const LENS_STYLE: Record<BuiltinLensKey, { dot: string; active: string; ring: string; text: string }> = {
-  buffett: { dot: "bg-success", active: "bg-success text-white border-success", ring: "hover:border-success/50", text: "text-success" },
-  lynch: { dot: "bg-accent", active: "bg-accent text-white border-accent", ring: "hover:border-accent/50", text: "text-accent" },
+  buffett: { dot: "bg-success", active: "bg-success text-on-accent border-success", ring: "hover:border-success/50", text: "text-success" },
+  lynch: { dot: "bg-accent", active: "bg-accent text-on-accent border-accent", ring: "hover:border-accent/50", text: "text-accent" },
   druckenmiller: {
     dot: "bg-speculation",
-    active: "bg-speculation text-white border-speculation",
+    active: "bg-speculation text-on-accent border-speculation",
     ring: "hover:border-speculation/50",
     text: "text-speculation",
   },

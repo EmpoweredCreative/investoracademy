@@ -1,8 +1,8 @@
 import Image from "next/image";
 import { APP_NAME } from "@/lib/brand";
 
-const LOGO_WIDTH = 1200;
-const LOGO_HEIGHT = 362;
+const LOGO_WIDTH = 2172;
+const LOGO_HEIGHT = 724;
 
 /** The "e" symbol on its own, for tight spaces such as the collapsed sidebar. */
 export function BrandMark({
@@ -23,13 +23,24 @@ export function BrandMark({
   );
 }
 
-/** The full wordmark, with a light-lettered copy that shows in the dark theme. */
+/**
+ * The full wordmark: the approved image (3:1, cream background, built-in margins).
+ * It is never recolored. In the dark theme its own cream background becomes a
+ * rounded panel so the black lettering stays visible.
+ */
 export function Wordmark({ className = "", alt = APP_NAME }: { className?: string; alt?: string }) {
-  const common = { width: LOGO_WIDTH, height: LOGO_HEIGHT, priority: true } as const;
   return (
     <span className={`block ${className}`}>
-      <Image src="/brand/eloway-logo.png" alt={alt} className="brand-on-light h-auto w-full" {...common} />
-      <Image src="/brand/eloway-logo-dark.png" alt="" aria-hidden className="brand-on-dark h-auto w-full" {...common} />
+      <Image
+        src="/brand/eloway.png"
+        alt={alt}
+        width={LOGO_WIDTH}
+        height={LOGO_HEIGHT}
+        priority
+        // Shown at 180–240px wide; without this the browser fetches the 3840px rendition.
+        sizes="240px"
+        className="h-auto w-full rounded-lg"
+      />
     </span>
   );
 }

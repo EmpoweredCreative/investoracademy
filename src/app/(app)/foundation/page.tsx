@@ -23,10 +23,10 @@ export default function FoundationHubPage() {
         const prev = data.history.length > 1 ? data.history[data.history.length - 2] : null;
         const change = prev ? s.netWorth - prev.netWorth : null;
         const steps = [
-          { label: "Add your income", done: data.incomes.length > 0, href: "/foundation/budget" },
-          { label: "Add your monthly bills", done: data.bills.length > 0, href: "/foundation/budget" },
-          { label: "Add your debts, with their interest rates", done: data.debts.length > 0, href: "/foundation/debt", optional: true },
-          { label: "Add your savings and other assets", done: data.assets.length > 0 || data.tradingAssets.length > 0, href: "/foundation/net-worth" },
+          { label: "Add your income", done: data.incomes.length > 0, href: "/stewardship/budget" },
+          { label: "Add your monthly bills", done: data.bills.length > 0, href: "/stewardship/budget" },
+          { label: "Add your debts, with their interest rates", done: data.debts.length > 0, href: "/stewardship/debt", optional: true },
+          { label: "Add your savings and other assets", done: data.assets.length > 0 || data.tradingAssets.length > 0, href: "/stewardship/net-worth" },
         ];
         const setupDone = steps.filter((x) => !x.optional).every((x) => x.done);
         const dti = s.dti ? DTI_LABEL[s.dti.band] : null;

@@ -44,7 +44,7 @@ export default function ConsolidationPage() {
         if (eligible.length === 0) {
           return (
             <Notice>
-              Add your debts with their interest rates on the <Link href="/foundation/debt" className="text-accent underline">Debt</Link>{" "}
+              Add your debts with their interest rates on the <Link href="/stewardship/debt" className="text-accent underline">Debt</Link>{" "}
               page first.
             </Notice>
           );

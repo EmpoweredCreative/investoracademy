@@ -451,9 +451,9 @@ export function PlanFromTicket({ accountId, onClose }: { accountId: string; onCl
                             className={`rounded-lg border px-3 py-1 text-xs font-semibold transition-colors ${
                               sectorBias === b
                                 ? b === "BULLISH"
-                                  ? "border-success bg-success text-white"
+                                  ? "border-success bg-success text-on-accent"
                                   : b === "BEARISH"
-                                    ? "border-danger bg-danger text-white"
+                                    ? "border-danger bg-danger text-on-accent"
                                     : "border-foreground/40 bg-foreground/10"
                                 : "border-border hover:border-accent/50"
                             }`}

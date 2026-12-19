@@ -7,22 +7,33 @@
  * through these variables at runtime, so every page follows the theme.
  */
 :root {
-  --bg: #f4f3ef;
-  --fg: #15151c;
+  /* Eloway website brand guide: cream page, white cards, warm ink, dark green actions */
+  --bg: #fef8f3;
+  --fg: #20251f;
   --card: #ffffff;
-  --card-hover: #f7f6f2;
-  --border: #e4e1d9;
-  --muted: #6e6c76;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --success: #12a150;
-  --warning: #d97706;
-  --danger: #e0303c;
-  --core: #4f46e5;
-  --speculation: #e48a0b;
-  --free-money: #12a150;
-  --shadow: 0 1px 2px rgb(20 20 30 / 0.04), 0 4px 16px -6px rgb(20 20 30 / 0.08);
-  --grid-line: rgb(20 20 30 / 0.05);
+  --card-hover: #f9f4ec;
+  --border: #dedcd3;
+  --input-border: #73796d;
+  --muted: #596156;
+  --accent: #354d32;
+  --accent-hover: #233821;
+  /* Text on any solid fill (accent, success, danger, warning) */
+  --on-accent: #ffffff;
+  --focus: #9b4517;
+  --success: #226343;
+  --warning: #79410c;
+  --danger: #a6342a;
+  --warning-wash: #fff0db;
+  /* Buckets: Core in deep sage, Speculation in deep orange, Free Money in the positive green */
+  --core: #4d5e2a;
+  --speculation: #b04e15;
+  --free-money: #226343;
+  /* Logo accents, for emphasis and illustration only (pair with a dark label) */
+  --sage: #87965a;
+  --ochre: #daa03e;
+  --orange: #d26523;
+  --shadow: 0 1px 2px rgb(32 37 31 / 0.04), 0 4px 16px -6px rgb(32 37 31 / 0.08);
+  --grid-line: rgb(32 37 31 / 0.06);
   /* Chart series slots (validated categorical order: blue, orange, aqua) */
   --series-1: #2a78d6;
   --series-2: #eb6834;
@@ -36,20 +47,27 @@
 :root[data-theme="dark"],
 /* A card that is always dark (terminal-style charts), in either theme */
 .force-dark {
-  --bg: #08080d;
-  --fg: #f0f0f5;
-  --card: #111119;
-  --card-hover: #181824;
-  --border: #262636;
-  --muted: #7c7c8a;
-  --accent: #6d66f6;
-  --accent-hover: #8b85ff;
-  --success: #22c55e;
-  --warning: #f59e0b;
-  --danger: #f43f4e;
-  --core: #7c75ff;
-  --speculation: #f5a524;
-  --free-money: #22c55e;
+  --bg: #141712;
+  --fg: #eeeae2;
+  --card: #1c2019;
+  --card-hover: #232820;
+  --border: #30362c;
+  --input-border: #737b6c;
+  --muted: #a9b0a1;
+  --accent: #a9c79a;
+  --accent-hover: #c0dbb2;
+  --on-accent: #14200f;
+  --focus: #f0a26e;
+  --success: #7fcc9f;
+  --warning: #ecbb78;
+  --danger: #f19385;
+  --warning-wash: #2c2517;
+  --core: #b9c98c;
+  --speculation: #f0a26e;
+  --free-money: #7fcc9f;
+  --sage: #9fae72;
+  --ochre: #e2b15a;
+  --orange: #e07a3c;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.6);
   --grid-line: rgb(255 255 255 / 0.04);
   --series-1: #3987e5;
@@ -120,18 +138,28 @@
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-focus: var(--focus);
+  --color-input-border: var(--input-border);
+  --color-warning-wash: var(--warning-wash);
+  --color-sage: var(--sage);
+  --color-ochre: var(--ochre);
+  --color-orange: var(--orange);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
   --color-core: var(--core);
   --color-speculation: var(--speculation);
   --color-free-money: var(--free-money);
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  /* DM Sans for copy and headings; numbers stay in JetBrains Mono (.num / font-mono) */
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+  --font-story: var(--font-playfair), Georgia, serif;
   --shadow-card: var(--shadow);
 }
 
-/* Brand images: black lettering for the light theme, off-white for the dark theme */
+/* Brand images: the "e" mark has a light-lettered copy for the dark theme.
+   The full wordmark is one approved image on cream in both themes. */
 .brand-on-dark { display: none; }
 :root[data-theme="dark"] .brand-on-dark { display: block; }
 :root[data-theme="dark"] .brand-on-light { display: none; }
@@ -140,7 +168,18 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
-  font-feature-settings: "cv11", "ss01";
+}
+
+/* Brand story lines only (e.g. "See clearly. Steward wisely.") */
+.font-story {
+  font-family: var(--font-story);
+  font-style: italic;
+}
+
+/* Brand focus ring: 3px, burnt orange, wherever a control doesn't draw its own */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 /* Numbers line up and don't jitter when they tick */
