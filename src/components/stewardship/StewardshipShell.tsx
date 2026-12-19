@@ -26,7 +26,7 @@ export function StewardshipShell({ children }: { children: ReactNode }) {
   const current = budgets?.find((b) => b.id === budgetId);
 
   return (
-    <div className="el min-h-[calc(100vh-40px)] -m-6 lg:-m-8 p-4 sm:p-6 lg:p-8">
+    <div className="el min-h-[calc(100vh-40px)] -m-4 sm:-m-6 lg:-m-8 p-4 sm:p-6 lg:p-8">
       <div className="max-w-[1240px] mx-auto">
         <header className="flex flex-wrap items-end justify-between gap-3 mb-3">
           <div>

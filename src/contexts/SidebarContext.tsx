@@ -25,7 +25,9 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      setCollapsedState(raw === "true");
+      // Phones start with the narrow sidebar so pages keep their width; it can still be expanded.
+      const narrow = window.matchMedia("(max-width: 767px)").matches;
+      setCollapsedState(narrow || raw === "true");
     } finally {
       setHydrated(true);
     }

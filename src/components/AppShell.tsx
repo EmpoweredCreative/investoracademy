@@ -27,7 +27,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <StatusBar />
           <LiveWire />
         </div>
-        <div className="p-6 lg:p-8 max-w-[1920px] mx-auto">{children}</div>
+        <div className="p-4 sm:p-6 lg:p-8 max-w-[1920px] mx-auto">{children}</div>
       </main>
     </LiveProvider>
   );

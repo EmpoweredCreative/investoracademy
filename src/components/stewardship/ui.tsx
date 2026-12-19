@@ -85,7 +85,7 @@ export function MonthSelect({ month, onChange, min, max }: { month: Ym; onChange
       <input
         type="month"
         className="el-input compact el-num"
-        style={{ width: 150 }}
+        style={{ width: 172 }}
         aria-label="Choose month"
         value={month}
         min={min}

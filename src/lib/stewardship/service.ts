@@ -168,7 +168,7 @@ export type BudgetDTO = ReturnType<typeof budgetDTO>;
 export async function listBudgets(userId: string) {
   const rows = await prisma.budget.findMany({
     where: { userId, status: { not: "ARCHIVED" } },
-    orderBy: [{ status: "asc" }, { createdAt: "asc" }],
+    orderBy: [{ status: "desc" }, { createdAt: "asc" }],
   });
   return rows.map(budgetDTO);
 }
@@ -185,7 +185,7 @@ export async function lastBudgetId(userId: string): Promise<string | null> {
   }
   const first = await prisma.budget.findFirst({
     where: { userId, status: { not: "ARCHIVED" } },
-    orderBy: [{ status: "asc" }, { createdAt: "asc" }],
+    orderBy: [{ status: "desc" }, { createdAt: "asc" }],
     select: { id: true },
   });
   return first?.id ?? null;

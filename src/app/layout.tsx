@@ -1,13 +1,23 @@
 import type { Metadata } from "next";
-import { DM_Sans, Inter, JetBrains_Mono, Playfair_Display } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { APP_DESCRIPTION, APP_NAME } from "@/lib/brand";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", display: "swap" });
-// Eloway brand: DM Sans for copy and headings, Playfair Display Italic for the brand story.
-const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans", display: "swap" });
-const playfair = Playfair_Display({ subsets: ["latin"], style: "italic", variable: "--font-playfair", display: "swap" });
+// Eloway brand fonts from the brand kit (SIL Open Font License, see src/app/fonts/eloway):
+// DM Sans for copy and headings, Inter for tabular money, Playfair Display Italic for the brand story.
+const dmSans = localFont({
+  src: [
+    { path: "./fonts/eloway/DMSans_400Regular.ttf", weight: "400", style: "normal" },
+    { path: "./fonts/eloway/DMSans_700Bold.ttf", weight: "700", style: "normal" },
+  ],
+  variable: "--font-dm-sans",
+  display: "swap",
+});
+const interTab = localFont({ src: "./fonts/eloway/Inter_400Regular.ttf", variable: "--font-inter-tab", display: "swap" });
+const playfair = localFont({ src: "./fonts/eloway/PlayfairDisplay_400Regular_Italic.ttf", style: "italic", variable: "--font-playfair", display: "swap" });
 
 export const metadata: Metadata = {
   title: APP_NAME,
@@ -23,7 +33,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrains.variable} ${dmSans.variable} ${playfair.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${jetbrains.variable} ${dmSans.variable} ${interTab.variable} ${playfair.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
