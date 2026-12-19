@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
 import { makeUser, resetDb } from "@/test/db";
 import {
   activateBudget,

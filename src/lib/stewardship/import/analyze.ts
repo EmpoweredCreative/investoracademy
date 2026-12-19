@@ -77,7 +77,6 @@ export const mappingSchema = z.object({ sheets: z.array(sheetMappingSchema).max(
 export type Mapping = z.infer<typeof mappingSchema>;
 
 const text = (c: Cell | undefined) => (c?.value == null ? "" : String(c.value).trim());
-const isNumeric = (c: Cell | undefined) => typeof c?.value === "number" || (typeof c?.value === "string" && parseMinor(c.value) != null && /\d/.test(c.value));
 
 /** Guess a mapping for each sheet. The user can change every choice before importing. */
 export function detectMapping(sheets: Sheet[], defaultYear: number): Mapping {

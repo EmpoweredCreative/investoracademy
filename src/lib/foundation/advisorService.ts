@@ -78,7 +78,7 @@ export async function getAllowance(userId: string, now = new Date()) {
 }
 
 /** Pick the key for this request, or explain why the advisor can't run. */
-async function resolveKey(userId: string): Promise<{ apiKey: string | null; ownKey: boolean }> {
+export async function resolveKey(userId: string): Promise<{ apiKey: string | null; ownKey: boolean }> {
   const own = await getOwnKey(userId);
   if (own) return { apiKey: own, ownKey: true };
   if (!process.env.ANTHROPIC_API_KEY) throw new AdvisorError("The advisor isn't set up on this server yet.", 503);
@@ -120,7 +120,7 @@ export async function archiveConversation(userId: string) {
   await prisma.financeChatMessage.updateMany({ where: { userId, archived: false }, data: { archived: true } });
 }
 
-async function saveAssistant(userId: string, content: string, usage: Usage, ownKey: boolean, extra: { kind?: string; toolEvents?: unknown } = {}) {
+export async function saveAssistant(userId: string, content: string, usage: Usage, ownKey: boolean, extra: { kind?: string; toolEvents?: unknown } = {}) {
   await prisma.financeChatMessage.create({
     data: {
       userId,

@@ -239,6 +239,7 @@ model User {
   profileType              ProfileType? // Foundation: how this person earns (asked on first visit)
   includeTradingInNetWorth Boolean               @default(true) // Foundation: count Trader's Corner accounts as assets
   lastBudgetId             String? // Stewardship: the budget picker remembers the last valid selection
+  foresightConsentAt       DateTime? // Stewardship: agreed to send budget lines (names, groups, amounts) to the AI provider
   failedLogins             Int                   @default(0) // consecutive wrong passwords
   lockedUntil              DateTime? // sign-in refused until then (after too many wrong passwords)
   createdAt                DateTime              @default(now())

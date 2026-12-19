@@ -174,7 +174,7 @@ export async function commitImport(userId: string, budgetId: string, batchId: st
       const created = await prisma.budgetLine.create({
         data: {
           budgetId,
-          group: p.group,
+          group: p.group!,
           name: p.name.slice(0, 80),
           amount: amount == null ? null : BigInt(amount),
           effectiveFrom: dbDate(`${from && from < startYm ? startYm : from ?? startYm}-01`),
