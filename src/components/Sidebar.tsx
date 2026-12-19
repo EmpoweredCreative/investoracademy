@@ -64,6 +64,25 @@ export default function Sidebar() {
     ? accounts.find((a) => a.id === effectiveAccountId)
     : null;
   const openSection = activeSection(pathname);
+  const activeKey = openSection?.key ?? null;
+
+  // Sections the user opened or closed with the chevron. Anything not listed
+  // follows the page: the section you're in is open, the rest are closed.
+  // The sidebar stays mounted across page changes, so these last for the session.
+  const [sectionOverrides, setSectionOverrides] = useState<Record<string, boolean>>({});
+  // Moving into a section opens it, even if it was closed by hand earlier.
+  const [lastActiveKey, setLastActiveKey] = useState(activeKey);
+  if (activeKey !== lastActiveKey) {
+    setLastActiveKey(activeKey);
+    if (activeKey && sectionOverrides[activeKey] === false) {
+      const next = { ...sectionOverrides };
+      delete next[activeKey];
+      setSectionOverrides(next);
+    }
+  }
+  const isSectionOpen = (key: string) => sectionOverrides[key] ?? key === activeKey;
+  const toggleSection = (key: string) =>
+    setSectionOverrides((prev) => ({ ...prev, [key]: !(prev[key] ?? key === activeKey) }));
 
   useEffect(() => {
     fetch("/api/accounts")
@@ -154,31 +173,41 @@ export default function Sidebar() {
         />
 
         {SECTIONS.map((section) => {
-          const open = openSection?.key === section.key;
+          const open = isSectionOpen(section.key);
+          const inSection = activeKey === section.key;
           return (
             <div key={section.key} className="pt-1">
-              <Link
-                href={section.href}
-                className={`${rowClass(pathname === section.href, collapsed)} ${
-                  open && pathname !== section.href ? "text-foreground" : ""
-                }`}
-                title={collapsed ? section.label : undefined}
-              >
-                <section.icon className="w-4.5 h-4.5 shrink-0" />
+              <div className="relative">
+                <Link
+                  href={section.href}
+                  className={`${rowClass(pathname === section.href, collapsed)} ${collapsed ? "" : "pr-10"} ${
+                    inSection && pathname !== section.href ? "text-foreground" : ""
+                  }`}
+                  title={collapsed ? section.label : undefined}
+                >
+                  <section.icon className="w-4.5 h-4.5 shrink-0" />
+                  {!collapsed && section.label}
+                </Link>
                 {!collapsed && (
-                  <>
-                    {section.label}
-                    {open ? (
-                      <ChevronDown className="w-3.5 h-3.5 ml-auto opacity-50" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 ml-auto opacity-50" />
-                    )}
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(section.key)}
+                    aria-expanded={open}
+                    aria-controls={`sidebar-section-${section.key}`}
+                    aria-label={`${open ? "Collapse" : "Expand"} ${section.label}`}
+                    title={open ? "Collapse" : "Expand"}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-muted hover:text-foreground hover:bg-card-hover transition-colors"
+                  >
+                    {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  </button>
                 )}
-              </Link>
+              </div>
 
               {open && !collapsed && (
-                <div className="mt-1 mb-2 ml-[1.15rem] pl-3 border-l border-border space-y-0.5">
+                <div
+                  id={`sidebar-section-${section.key}`}
+                  className="mt-1 mb-2 ml-[1.15rem] pl-3 border-l border-border space-y-0.5"
+                >
                   {section.scope === "account" && (
                     <div className="py-2 pr-1">
                       <select
