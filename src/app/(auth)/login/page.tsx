@@ -5,7 +5,7 @@ import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { StackedLogo } from "@/components/BrandMark";
+import { Wordmark } from "@/components/BrandMark";
 import { APP_NAME } from "@/lib/brand";
 
 export default function LoginPage() {
@@ -37,8 +37,8 @@ export default function LoginPage() {
   return (
     <div className="space-y-8">
       <div className="text-center">
-        <div className="mx-auto mb-4 w-52">
-          <StackedLogo transparent />
+        <div className="mx-auto mb-6 w-56">
+          <Wordmark />
         </div>
         <h1 className="text-2xl font-bold">Welcome back</h1>
         <p className="text-muted text-sm mt-2">Sign in to your {APP_NAME} account</p>

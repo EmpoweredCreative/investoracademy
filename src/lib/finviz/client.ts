@@ -102,7 +102,7 @@ export function parseScreenCsv(csv: string): ScreenRow[] {
 }
 
 async function fetchScreen(token: string, filters: string[], sort?: ScreenSort): Promise<ScreenRow[]> {
-  const res = await fetch(buildScreenUrl(filters, { sort, token }), { headers: { "User-Agent": "WealthOS" } });
+  const res = await fetch(buildScreenUrl(filters, { sort, token }), { headers: { "User-Agent": "Eloway" } });
   const text = await res.text();
   if (res.status === 401 || res.status === 403) throw new FinvizError("Finviz didn't accept that token. Make sure it's your current Finviz Elite API token.");
   if (!res.ok) throw new FinvizError(`Finviz returned an error (${res.status}). Try again in a minute.`);

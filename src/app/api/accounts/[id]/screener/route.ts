@@ -15,7 +15,7 @@ const MAX_ROWS = 200;
 const bodySchema = z.object({
   filters: z.array(z.string().regex(/^[a-z0-9_.]+$/i).max(40)).max(40),
   sort: z.enum(Object.keys(SORTS) as [ScreenSort, ...ScreenSort[]]).optional(),
-  /** The strategy's scoring thresholds and base lens, for each row's quick WealthOS Score. */
+  /** The strategy's scoring thresholds and base lens, for each row's quick Eloway Score. */
   criteria: criteriaProfileSchema.optional(),
   baseLens: z.string().max(40).nullish(),
 });

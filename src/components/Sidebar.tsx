@@ -18,7 +18,7 @@ import { useLive } from "@/components/live/LiveProvider";
 import { AnimatedNumber, DeltaChip, LiveDot, fmtUsd } from "@/components/live/primitives";
 import { useSelectedAccount } from "@/contexts/SelectedAccountContext";
 import { useSidebar } from "@/contexts/SidebarContext";
-import { BrandMark, StackedLogo } from "@/components/BrandMark";
+import { BrandMark, Wordmark } from "@/components/BrandMark";
 import { APP_NAME } from "@/lib/brand";
 import { SECTIONS, activeSection, toolHref, visibleGroups, type Section, type SectionTool } from "@/lib/sections";
 import { hasBusinessProfile, useProfileType } from "@/components/sections/useProfileType";
@@ -115,7 +115,7 @@ export default function Sidebar() {
             {collapsed ? (
               <BrandMark height={28} alt={APP_NAME} />
             ) : (
-              <StackedLogo />
+              <Wordmark className="max-w-[160px]" />
             )}
           </Link>
           {!collapsed && (

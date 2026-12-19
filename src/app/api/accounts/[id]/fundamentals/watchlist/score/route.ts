@@ -8,7 +8,7 @@ import { computeCompanyScore } from "@/lib/research/scoreService";
 export const maxDuration = 300;
 const BUDGET_MS = 270_000;
 
-/** POST ?lens= — calculate full WealthOS Scores for every loaded watchlist stock (stops before the time limit). */
+/** POST ?lens= — calculate full Eloway Scores for every loaded watchlist stock (stops before the time limit). */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const userId = await requireAuth();

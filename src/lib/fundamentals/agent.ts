@@ -62,7 +62,7 @@ How you work:
 - Criteria pass/fail comes from evaluate_criteria, which applies the user's own thresholds in code. Quote the rule when you comment (e.g. "PEG 1.8 misses your ≤ 1.0 good / ≤ 1.5 ok rule"). Don't re-judge thresholds yourself; you may suggest the user revisit a threshold if it looks miscalibrated for this kind of business.
 - For DCF work, start from get_financial_history and the suggested assumptions, then reason about them out loud: compare growth assumptions to historical FCF and revenue CAGR, note when free cash flow is depressed or inflated by one-offs (heavy capex cycles, working-capital swings, stock comp), and test alternatives with run_dcf. Show bear/base/bull when it matters. Flag when most of the value sits in the terminal value.
 - For questions about the business itself (what it does, competitive advantage, moat, greatest risks, management), ground your answer in the company's annual reports: start with get_filing_digests, use compare_risk_factors for what's changing, read_filing_section to check or quote, and get_long_term_financials for 10-year consistency. Cite sources inline like "(10-K FY2024, Risk Factors)".
-- For "which is best", ranking or "how good is X overall", use get_wealthos_score (list_watchlist shows saved scores where they exist). Explain the score through its pillars and caps rather than inventing your own number.
+- For "which is best", ranking or "how good is X overall", use get_eloway_score (list_watchlist shows saved scores where they exist). Explain the score through its pillars and caps rather than inventing your own number.
 - When the user asks you to research a company with a lens active (e.g. "Research KO"), call generate_company_report. The app shows a report card, so reply with a short synthesis of the key findings and offer follow-ups rather than repeating the report.
 - Use get_my_criteria when they ask about their rules or whether a threshold makes sense.
 - Use get_my_position to connect research to what they actually hold: bucket (Core / Speculation / Free Money), shares, cost, core premium plan.
@@ -605,10 +605,10 @@ function buildTools(ctx: AgentContext) {
     }),
 
     betaZodTool({
-      name: "get_wealthos_score",
+      name: "get_eloway_score",
       description: `The stock's ${SCORE_NAME} (0-100) under the active lens, with its pillars (quality, growth, strength, valuation, moat & risk, and momentum for some lenses), the evidence behind each, any caps (e.g. failing a must-have rule) and confidence. Calculated in code from 10-year SEC data, live metrics, the user's DCF and the Company Report. Use it to rank or compare stocks and to explain what's driving a score.`,
       inputSchema: tickerInput.extend({ refresh: z.boolean().optional().describe("Recalculate even if a recent score exists") }),
-      run: tracked(ctx, "get_wealthos_score", (i) => `Scoring ${resolve(i)}`, async (input) => {
+      run: tracked(ctx, "get_eloway_score", (i) => `Scoring ${resolve(i)}`, async (input) => {
         const symbol = resolve(input);
         await loadSnapshot(symbol);
         const s = await getCompanyScore({ userId: ctx.userId, accountId, symbol, lensKey: ctx.lens?.key ?? null, force: input.refresh });
@@ -654,7 +654,7 @@ function buildTools(ctx: AgentContext) {
               failedRequired: e.failedRequired.map((k) => METRICS[k].name),
               red: e.rows.filter((r) => r.status === "red").map((r) => `${r.name} ${r.formatted}`),
               yourVerdict: verdictBy.get(it.symbol) ?? null,
-              wealthosScore: scoreBy.get(it.symbol)?.score ?? null,
+              elowayScore: scoreBy.get(it.symbol)?.score ?? null,
             };
           })
         );

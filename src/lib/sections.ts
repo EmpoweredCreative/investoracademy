@@ -144,7 +144,7 @@ export const TRADERS_CORNER: Section = {
     {
       label: "Research",
       tools: [
-        { slug: "fundamentals", label: "Research", description: "Fundamentals, filings, and the WealthOS Score.", icon: Microscope },
+        { slug: "fundamentals", label: "Research", description: "Fundamentals, filings, and the Eloway Score.", icon: Microscope },
         { slug: "research", label: "Trade Research", description: "Screen and size trade ideas.", icon: LineChart },
         { slug: "market-command", label: "Market Command", description: "Market regime and sector read.", icon: Gauge },
         { slug: "ai-chart-assist", label: "AI Chart Assist", description: "Upload a chart and get a technical read.", icon: Sparkles },

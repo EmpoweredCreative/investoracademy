@@ -550,7 +550,7 @@ export function ScreenerPanel({ accountId }: { accountId: string }) {
                     />
                   </th>
                   <th className="px-2 py-2 font-medium">Stock</th>
-                  <th className="px-2 py-2 font-medium text-right" title="Quick WealthOS Score from Finviz metrics, using this strategy's thresholds and lens weights">
+                  <th className="px-2 py-2 font-medium text-right" title="Quick Eloway Score from Finviz metrics, using this strategy's thresholds and lens weights">
                     Score
                   </th>
                   <th className="px-2 py-2 font-medium hidden md:table-cell">Sector</th>

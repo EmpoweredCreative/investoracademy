@@ -1,54 +1,35 @@
 import Image from "next/image";
+import { APP_NAME } from "@/lib/brand";
 
-const MARK_WIDTH = 203;
-const MARK_HEIGHT = 148;
-const STACKED_WIDTH = 990;
-const STACKED_HEIGHT = 530;
+const LOGO_WIDTH = 1200;
+const LOGO_HEIGHT = 362;
 
+/** The "e" symbol on its own, for tight spaces such as the collapsed sidebar. */
 export function BrandMark({
   height = 32,
   className = "",
-  alt = "WealthOS",
+  alt = APP_NAME,
 }: {
   height?: number;
   className?: string;
   alt?: string;
 }) {
-  const width = Math.round((MARK_WIDTH / MARK_HEIGHT) * height);
+  const common = { width: height, height, priority: true } as const;
   return (
-    <Image
-      src="/wealthos-mark.png"
-      alt={alt}
-      width={width}
-      height={height}
-      className={`shrink-0 ${className}`}
-      priority
-    />
+    <span className={`shrink-0 ${className}`}>
+      <Image src="/brand/eloway-mark.png" alt={alt} className="brand-on-light" {...common} />
+      <Image src="/brand/eloway-mark-dark.png" className="brand-on-dark" alt="" aria-hidden {...common} />
+    </span>
   );
 }
 
-/** Symbol stacked over the WealthOS wordmark. The light file sits on white; the transparent file is for the sign-in screen. */
-export function StackedLogo({
-  className = "",
-  alt = "WealthOS",
-  transparent = false,
-}: {
-  className?: string;
-  alt?: string;
-  transparent?: boolean;
-}) {
+/** The full wordmark, with a light-lettered copy that shows in the dark theme. */
+export function Wordmark({ className = "", alt = APP_NAME }: { className?: string; alt?: string }) {
+  const common = { width: LOGO_WIDTH, height: LOGO_HEIGHT, priority: true } as const;
   return (
-    <Image
-      src={
-        transparent
-          ? "/logo_files/wealthos-primary-stacked-transparent.png"
-          : "/logo_files/wealthos-primary-stacked-light.png"
-      }
-      alt={alt}
-      width={STACKED_WIDTH}
-      height={STACKED_HEIGHT}
-      className={`${transparent ? "" : "brand-lockup " }h-auto w-full ${className}`}
-      priority
-    />
+    <span className={`block ${className}`}>
+      <Image src="/brand/eloway-logo.png" alt={alt} className="brand-on-light h-auto w-full" {...common} />
+      <Image src="/brand/eloway-logo-dark.png" alt="" aria-hidden className="brand-on-dark h-auto w-full" {...common} />
+    </span>
   );
 }

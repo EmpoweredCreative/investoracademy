@@ -451,7 +451,7 @@ async function main() {
   await prisma.notification.create({
     data: {
       userId: user.id,
-      title: "Welcome to WealthOS",
+      title: "Welcome to Eloway",
       body: "Your account has been created. Start by adding a trading account and entering your first trade.",
       read: true,
     },

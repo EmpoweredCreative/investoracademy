@@ -43,7 +43,7 @@ export function ScoreRing({ score, size = 64 }: { score: number | null; size?: n
 const HOW =
   "One 0–100 score built from five pillars: Quality (10-year returns on capital and margins), Growth, Strength (balance sheet), Valuation (your thresholds plus your DCF, or price-to-book vs ROE for insurers and banks) and Moat & risk (from the Company Report). The selected lens sets how much each pillar counts. Failing a must-have rule, repeated negative cash flow or a loss year caps the score.";
 
-/** The WealthOS Score for one stock under the selected lens, with its pillar breakdown. */
+/** The Eloway Score for one stock under the selected lens, with its pillar breakdown. */
 export function ScoreCard({ accountId, symbol, lens, refreshKey = 0 }: { accountId: string; symbol: string; lens: string | null; refreshKey?: number }) {
   const [data, setData] = useState<ScoreView | null>(null);
   const [error, setError] = useState<string | null>(null);

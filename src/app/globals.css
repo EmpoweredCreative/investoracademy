@@ -131,13 +131,10 @@
   --shadow-card: var(--shadow);
 }
 
-/* The stacked lockup is exported on white. Multiply drops that matte on light surfaces. */
-.brand-lockup {
-  mix-blend-mode: multiply;
-}
-:root[data-theme="dark"] .brand-lockup {
-  mix-blend-mode: normal;
-}
+/* Brand images: black lettering for the light theme, off-white for the dark theme */
+.brand-on-dark { display: none; }
+:root[data-theme="dark"] .brand-on-dark { display: block; }
+:root[data-theme="dark"] .brand-on-light { display: none; }
 
 body {
   background: var(--bg);

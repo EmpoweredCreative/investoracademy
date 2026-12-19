@@ -124,7 +124,7 @@ export function BankConnect() {
             <p className="font-medium">Connect your banks</p>
             <p className="text-xs text-muted">
               In SimpleFIN Bridge, create an app connection and copy the <b>setup token</b>. Paste it here. It works once, and
-              WealthOS swaps it for read-only access that&apos;s stored encrypted.
+              Eloway swaps it for read-only access that&apos;s stored encrypted.
             </p>
             <a
               href="https://beta-bridge.simplefin.org/"
@@ -240,7 +240,7 @@ export function BankConnect() {
       {notice && <p className="text-xs text-muted">{notice}</p>}
       <p className="text-[11px] text-muted">
         Read-only through SimpleFIN Bridge. Linked debts take their balance from the bank and record payments
-        automatically; WealthOS refreshes about twice a day while you use it.
+        automatically; Eloway refreshes about twice a day while you use it.
       </p>
     </div>
   );

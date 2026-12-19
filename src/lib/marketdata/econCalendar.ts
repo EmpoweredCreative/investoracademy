@@ -89,7 +89,7 @@ const metaCache = new Map<string, { at: number; lastUpdated: number }>();
  */
 const cachedForexFactoryWeek = unstable_cache(
   async (): Promise<FfEvent[]> => {
-    const res = await fetch(FF_URL, { cache: "no-store", headers: { "User-Agent": "Mozilla/5.0 WealthOS" } });
+    const res = await fetch(FF_URL, { cache: "no-store", headers: { "User-Agent": "Mozilla/5.0 Eloway" } });
     if (!res.ok) throw new Error(`Forex Factory ${res.status}`);
     return (await res.json()) as FfEvent[];
   },
@@ -130,7 +130,7 @@ const cachedTvRange = unstable_cache(
     const qs = new URLSearchParams({ from: `${from}T00:00:00.000Z`, to: `${to}T23:59:59.000Z`, countries: "US" });
     const res = await fetch(`${TV_URL}?${qs}`, {
       cache: "no-store",
-      headers: { Origin: "https://www.tradingview.com", "User-Agent": "Mozilla/5.0 WealthOS" },
+      headers: { Origin: "https://www.tradingview.com", "User-Agent": "Mozilla/5.0 Eloway" },
     });
     if (!res.ok) throw new Error(`TradingView calendar ${res.status}`);
     const json = (await res.json()) as { result?: TvEvent[] };

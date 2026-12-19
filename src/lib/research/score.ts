@@ -3,7 +3,7 @@ import type { AnnualFacts, FinancialKind } from "@/lib/sec/xbrl";
 import { APP_NAME } from "@/lib/brand";
 
 /**
- * The WealthOS Score: one 0–100 number per stock and lens, built from pillars
+ * The Eloway Score: one 0–100 number per stock and lens, built from pillars
  * that are computed in code from data (the only AI-derived inputs are the
  * report's structured moat rating and risk severities). Weights follow the lens.
  */

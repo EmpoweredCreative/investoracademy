@@ -36,7 +36,7 @@ export async function GET(
       await Promise.all(snapshots.map(async (s) => [s.symbol, await fxForSnapshot(s)] as const))
     );
 
-    // WealthOS Score: the saved full score for this lens, else a quick one from live metrics.
+    // Eloway Score: the saved full score for this lens, else a quick one from live metrics.
     const lensKey = lens?.key ?? "none";
     const weights = weightsForLens(lensKey);
     const saved = new Map(

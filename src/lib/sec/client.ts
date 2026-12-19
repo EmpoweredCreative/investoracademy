@@ -10,7 +10,7 @@ export class SecError extends Error {}
 
 function userAgent() {
   const ua = process.env.SEC_USER_AGENT?.trim();
-  if (!ua) throw new SecError("SEC filings aren't configured. Set SEC_USER_AGENT (e.g. \"WealthOS you@example.com\").");
+  if (!ua) throw new SecError("SEC filings aren't configured. Set SEC_USER_AGENT (e.g. \"Eloway you@example.com\").");
   return ua;
 }
 

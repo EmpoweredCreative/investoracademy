@@ -6,7 +6,7 @@ import { getCompanyScore } from "@/lib/research/scoreService";
 // May fetch 10-year SEC data and, for momentum lenses, price trend.
 export const maxDuration = 60;
 
-/** GET ?lens=buffett[&refresh=1] — the stock's WealthOS Score under a lens (recalculated when stale). */
+/** GET ?lens=buffett[&refresh=1] — the stock's Eloway Score under a lens (recalculated when stale). */
 export async function GET(req: NextRequest, { params }: CompanyParams) {
   try {
     const { userId, accountId, symbol } = await companyContext(params);

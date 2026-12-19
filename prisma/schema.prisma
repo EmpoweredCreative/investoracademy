@@ -970,7 +970,7 @@ model CompanyReportJob {
   @@index([accountId, symbol, lensKey, startedAt])
 }
 
-// Saved WealthOS Scores per stock and lens (see src/lib/research/score.ts).
+// Saved Eloway Scores per stock and lens (see src/lib/research/score.ts).
 model CompanyScore {
   id         String   @id @default(cuid())
   accountId  String

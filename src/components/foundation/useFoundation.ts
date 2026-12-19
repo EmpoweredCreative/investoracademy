@@ -78,7 +78,7 @@ export interface Asset {
 export type Resource = "income" | "bills" | "debts" | "assets" | "business-expenses";
 
 /** Fired when the profile changes, so the sidebar can show or hide business tools. */
-export const PROFILE_EVENT = "wealthos:profile-changed";
+export const PROFILE_EVENT = "eloway:profile-changed";
 
 async function send(url: string, method: string, body?: unknown) {
   const res = await fetch(url, {

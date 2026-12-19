@@ -1,4 +1,4 @@
-# WealthOS
+# Eloway
 
 Professional investment tracking platform for options trading, Wealth Wheel allocation, journaling, and reinvest alerts.
 
