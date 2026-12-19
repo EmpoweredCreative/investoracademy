@@ -1,0 +1,384 @@
+/**
+ * Proposals: Foresight (AI) and history-based suggestions both produce a list of
+ * changes. Nothing is applied on submission. Each change is evaluated here,
+ * deterministically, against the budget as it stands, and the user accepts any subset.
+ * Locked lines, removed suggestions and lines edited since the proposal are protected.
+ */
+import { z } from "zod";
+import type { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { scale, type Minor } from "./money";
+import { addMonthsYm, dbDate, ymOf, type Ym } from "./months";
+import { monthlyEquivalent, type LineGroup, type Schedule } from "./plan";
+import { lineDTO, ownedBudget, snapshot, StewardshipError, type LineDTO } from "./service";
+
+const ymStr = z.string().regex(/^\d{4}-\d{2}$/);
+const schedule = z.enum(["WEEKLY", "BIWEEKLY", "SEMIMONTHLY", "MONTHLY", "QUARTERLY", "ANNUAL", "ONE_TIME", "CUSTOM"]);
+
+/** What a proposal may ask for. Validated before anything is stored or shown. */
+export const changeSpecSchema = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("add_line"),
+    group: z.enum(["INCOME", "EXPENSE", "DEBT_SERVICE", "ALLOCATION"]),
+    name: z.string().trim().min(1).max(80),
+    amount: z.number().int(),
+    schedule: schedule.default("MONTHLY"),
+    startMonth: ymStr,
+    assumption: z.string().max(400).optional(),
+  }),
+  z.object({
+    op: z.literal("set_amount"),
+    lineId: z.string(),
+    amount: z.number().int(),
+    startMonth: ymStr,
+    assumption: z.string().max(400).optional(),
+  }),
+  z.object({
+    op: z.literal("adjust_percent"),
+    lineId: z.string(),
+    percent: z.number().min(-100).max(1000),
+    startMonth: ymStr,
+    assumption: z.string().max(400).optional(),
+  }),
+  z.object({
+    op: z.literal("mark_one_time"),
+    lineId: z.string(),
+    assumption: z.string().max(400).optional(),
+  }),
+  z.object({
+    op: z.literal("end_line"),
+    lineId: z.string(),
+    startMonth: ymStr,
+    assumption: z.string().max(400).optional(),
+  }),
+]);
+export type ChangeSpec = z.infer<typeof changeSpecSchema>;
+
+export interface EvaluatedChange {
+  id: string;
+  spec: ChangeSpec;
+  label: string;
+  lineName: string;
+  before: Minor | null;
+  after: Minor | null;
+  beforeSchedule?: Schedule;
+  afterSchedule?: Schedule;
+  startMonth: Ym | null;
+  /** Change in monthly cash (+ more money in or less out, − the reverse). */
+  monthlyCashImpact: Minor;
+  assumption: string | null;
+  warnings: string[];
+  /** Why this change can't be applied (locked line, missing line). */
+  blocked: string | null;
+  status?: "accepted" | "rejected";
+}
+
+const sign = (group: LineGroup) => (group === "INCOME" ? 1 : -1);
+
+/** Evaluate specs against the current lines: before/after, monthly impact, warnings. */
+export function evaluateChanges(specs: ChangeSpec[], lines: LineDTO[]): EvaluatedChange[] {
+  return specs.map((spec, i) => {
+    const id = `c${i + 1}`;
+    const assumption = spec.assumption ?? null;
+    if (spec.op === "add_line") {
+      const monthly = monthlyEquivalent({ amount: spec.amount, schedule: spec.schedule, intervalMonths: null }) ?? 0;
+      const warnings: string[] = [];
+      if (spec.group === "EXPENSE" && /\b(hire|salary|employee|developer|engineer|staff|payroll)\b/i.test(spec.name)) {
+        warnings.push("Salary only. Employer payroll taxes, benefits and equipment usually add 15–30% and aren't included.");
+      }
+      return {
+        id,
+        spec,
+        label: `Add "${spec.name}"`,
+        lineName: spec.name,
+        before: null,
+        after: spec.amount,
+        afterSchedule: spec.schedule,
+        startMonth: spec.startMonth,
+        monthlyCashImpact: sign(spec.group) * monthly,
+        assumption,
+        warnings,
+        blocked: null,
+      };
+    }
+    const line = lines.find((l) => l.id === spec.lineId);
+    if (!line) {
+      return {
+        id,
+        spec,
+        label: "Change a line that no longer exists",
+        lineName: "Unknown line",
+        before: null,
+        after: null,
+        startMonth: "startMonth" in spec ? spec.startMonth : null,
+        monthlyCashImpact: 0,
+        assumption,
+        warnings: [],
+        blocked: "That line was removed after this proposal was made.",
+      };
+    }
+    const blocked = line.locked ? "This line is locked. Unlock it to let Foresight change it." : null;
+    const beforeMonthly = monthlyEquivalent(line) ?? 0;
+    const base = { id, spec, lineName: line.name, assumption, blocked, beforeSchedule: line.schedule };
+    switch (spec.op) {
+      case "set_amount": {
+        const after = spec.amount;
+        const afterMonthly = monthlyEquivalent({ ...line, amount: after }) ?? 0;
+        return {
+          ...base,
+          label: `Set "${line.name}" to a new amount`,
+          before: line.amount,
+          after,
+          afterSchedule: line.schedule,
+          startMonth: spec.startMonth,
+          monthlyCashImpact: sign(line.group) * (afterMonthly - beforeMonthly),
+          warnings: line.amount == null ? ["This line had no amount yet."] : [],
+        };
+      }
+      case "adjust_percent": {
+        const before = line.amount ?? 0;
+        const after = before + scale(before, spec.percent, 100);
+        const afterMonthly = monthlyEquivalent({ ...line, amount: after }) ?? 0;
+        return {
+          ...base,
+          label: `${spec.percent >= 0 ? "Raise" : "Lower"} "${line.name}" ${Math.abs(spec.percent)}%`,
+          before: line.amount,
+          after,
+          afterSchedule: line.schedule,
+          startMonth: spec.startMonth,
+          monthlyCashImpact: sign(line.group) * (afterMonthly - beforeMonthly),
+          warnings: line.amount == null ? ["This line has no amount, so a percentage change has nothing to apply to."] : [],
+        };
+      }
+      case "mark_one_time":
+        return {
+          ...base,
+          label: `Treat "${line.name}" as a one-time item`,
+          before: line.amount,
+          after: line.amount,
+          afterSchedule: "ONE_TIME" as Schedule,
+          startMonth: line.effectiveFrom,
+          monthlyCashImpact: sign(line.group) * (0 - beforeMonthly),
+          warnings: [],
+        };
+      case "end_line":
+        return {
+          ...base,
+          label: `Stop "${line.name}"`,
+          before: line.amount,
+          after: null,
+          startMonth: spec.startMonth,
+          monthlyCashImpact: sign(line.group) * (0 - beforeMonthly),
+          warnings: [],
+        };
+    }
+  });
+}
+
+async function currentLines(budgetId: string) {
+  const rows = await prisma.budgetLine.findMany({ where: { budgetId, deletedAt: null }, include: { overrides: true } });
+  return rows.map(lineDTO);
+}
+
+export async function createProposal(
+  userId: string,
+  budgetId: string,
+  input: { source: "history" | "foresight"; prompt?: string; explanation?: string; specs: unknown[] }
+) {
+  const budget = await ownedBudget(userId, budgetId);
+  const specs = z.array(changeSpecSchema).max(40).parse(input.specs);
+  const lines = await currentLines(budgetId);
+  const changes = evaluateChanges(specs, lines);
+  const row = await prisma.budgetProposal.create({
+    data: {
+      budgetId,
+      source: input.source,
+      prompt: input.prompt ?? null,
+      explanation: input.explanation ?? null,
+      baseRevision: budget.revision,
+      changes: changes as unknown as Prisma.InputJsonValue,
+    },
+  });
+  return proposalDTO(row, budget.revision);
+}
+
+type ProposalRow = Awaited<ReturnType<typeof prisma.budgetProposal.findFirstOrThrow>>;
+
+export function proposalDTO(p: ProposalRow, currentRevision: number) {
+  return {
+    id: p.id,
+    source: p.source,
+    prompt: p.prompt,
+    explanation: p.explanation,
+    status: p.status,
+    baseRevision: p.baseRevision,
+    stale: p.status === "open" && p.baseRevision !== currentRevision,
+    changes: p.changes as unknown as EvaluatedChange[],
+    createdAt: p.createdAt.toISOString(),
+  };
+}
+export type ProposalDTO = ReturnType<typeof proposalDTO>;
+
+export async function getProposal(userId: string, budgetId: string, proposalId: string) {
+  const budget = await ownedBudget(userId, budgetId);
+  const p = await prisma.budgetProposal.findFirst({ where: { id: proposalId, budgetId } });
+  if (!p) throw new StewardshipError("Proposal not found", 404, "NOT_FOUND");
+  return { budget, proposal: p };
+}
+
+/** Re-evaluate a stale proposal against the budget as it is now. */
+export async function recalculateProposal(userId: string, budgetId: string, proposalId: string) {
+  const { budget, proposal } = await getProposal(userId, budgetId, proposalId);
+  if (proposal.status !== "open") throw new StewardshipError("This proposal was already decided.");
+  const specs = (proposal.changes as unknown as EvaluatedChange[]).map((c) => c.spec);
+  const changes = evaluateChanges(specs, await currentLines(budgetId));
+  const row = await prisma.budgetProposal.update({
+    where: { id: proposalId },
+    data: { changes: changes as unknown as Prisma.InputJsonValue, baseRevision: budget.revision },
+  });
+  return proposalDTO(row, budget.revision);
+}
+
+export async function cancelProposal(userId: string, budgetId: string, proposalId: string, status: "cancelled" | "rejected" = "cancelled") {
+  const { budget, proposal } = await getProposal(userId, budgetId, proposalId);
+  if (proposal.status !== "open") return proposalDTO(proposal, budget.revision);
+  const row = await prisma.budgetProposal.update({ where: { id: proposalId }, data: { status, decidedAt: new Date() } });
+  return proposalDTO(row, budget.revision);
+}
+
+/**
+ * Apply only the accepted changes. Refuses a stale proposal (the budget changed since
+ * it was evaluated) so the user always approves numbers that match the current plan.
+ * Edits that change amounts from a month onward use "this and future months" scope.
+ */
+export async function applyProposal(
+  userId: string,
+  budgetId: string,
+  proposalId: string,
+  acceptedIds: string[],
+  edits: Record<string, { amount?: number; startMonth?: Ym }> = {}
+) {
+  const { budget, proposal } = await getProposal(userId, budgetId, proposalId);
+  if (proposal.status !== "open") throw new StewardshipError("This proposal was already decided.");
+  if (proposal.baseRevision !== budget.revision) {
+    throw new StewardshipError("The budget changed after this proposal was made. Recalculate it before approving.", 409, "STALE");
+  }
+  const changes = proposal.changes as unknown as EvaluatedChange[];
+  const accepted = new Set(acceptedIds);
+  const lines = await currentLines(budgetId);
+  await snapshot(budgetId, "before-proposal");
+  const { updateLine, createLine } = await import("./service");
+  let revision = budget.revision;
+  const results: EvaluatedChange[] = [];
+
+  for (const c of changes) {
+    if (!accepted.has(c.id)) {
+      results.push({ ...c, status: "rejected" });
+      continue;
+    }
+    const edit = edits[c.id] ?? {};
+    const spec = { ...c.spec, ...(edit.amount != null && "amount" in c.spec ? { amount: edit.amount } : {}), ...(edit.startMonth && "startMonth" in c.spec ? { startMonth: edit.startMonth } : {}) } as ChangeSpec;
+    if (spec.op === "add_line") {
+      const r = await createLine(
+        userId,
+        budgetId,
+        { group: spec.group, name: spec.name, amount: spec.amount, schedule: spec.schedule, effectiveFrom: spec.startMonth, note: spec.assumption ?? null },
+        revision
+      );
+      revision = r.revision;
+      results.push({ ...c, spec, status: "accepted" });
+      continue;
+    }
+    const line = lines.find((l) => l.id === spec.lineId);
+    if (!line) throw new StewardshipError(`"${c.lineName}" no longer exists. Recalculate the proposal.`, 409, "STALE");
+    if (line.locked) throw new StewardshipError(`"${line.name}" is locked. Unlock it or leave that change unchecked.`, 409, "LOCKED");
+    const forward = (m: Ym) => (budget.status === "ACTIVE" ? { scope: "forward" as const, month: m } : { scope: "all" as const });
+    if (spec.op === "set_amount" || spec.op === "adjust_percent") {
+      const amount = spec.op === "set_amount" ? spec.amount : (line.amount ?? 0) + scale(line.amount ?? 0, spec.percent, 100);
+      const startsLater = spec.startMonth > line.effectiveFrom;
+      const r = await updateLine(userId, budgetId, line.id, { amount }, startsLater ? { scope: "forward", month: spec.startMonth } : forward(spec.startMonth), revision);
+      revision = r.revision;
+    } else if (spec.op === "mark_one_time") {
+      const r = await updateLine(userId, budgetId, line.id, { schedule: "ONE_TIME" }, {}, revision);
+      revision = r.revision;
+    } else if (spec.op === "end_line") {
+      const end = addMonthsYm(spec.startMonth, -1);
+      const r = await updateLine(
+        userId,
+        budgetId,
+        line.id,
+        end < line.effectiveFrom ? { included: false } : { effectiveTo: end },
+        {},
+        revision
+      );
+      revision = r.revision;
+    }
+    results.push({ ...c, spec, status: "accepted" });
+  }
+
+  const anyAccepted = results.some((r) => r.status === "accepted");
+  const row = await prisma.budgetProposal.update({
+    where: { id: proposalId },
+    data: {
+      status: !anyAccepted ? "rejected" : results.every((r) => r.status === "accepted") ? "applied" : "partial",
+      decidedAt: new Date(),
+      changes: results as unknown as Prisma.InputJsonValue,
+    },
+  });
+  if (anyAccepted) await snapshot(budgetId, "proposal-applied");
+  return { proposal: proposalDTO(row, revision), revision };
+}
+
+/**
+ * Write history-based evidence onto lines (Historical average and Suggested columns).
+ * Never touches a line's own amount, a locked line, or a removed suggestion: a
+ * suggestion key whose line was deleted stays deleted.
+ */
+export async function applySuggestionEvidence(
+  budgetId: string,
+  evidence: { key: string; group: LineGroup; name: string; historicalAvg: Minor | null; suggested: Minor | null; reason: string }[],
+  startMonth: Ym
+) {
+  const existing = await prisma.budgetLine.findMany({ where: { budgetId }, select: { id: true, suggestionKey: true, name: true, deletedAt: true, locked: true, group: true } });
+  let created = 0;
+  let updated = 0;
+  for (const e of evidence) {
+    const byKey = existing.find((l) => l.suggestionKey === e.key);
+    if (byKey?.deletedAt) continue; // removed by the user: stays removed
+    const target = byKey ?? existing.find((l) => !l.deletedAt && l.group === e.group && l.name.toLowerCase() === e.name.toLowerCase());
+    if (target) {
+      if (target.locked) continue;
+      await prisma.budgetLine.update({
+        where: { id: target.id },
+        data: {
+          historicalAvg: e.historicalAvg == null ? null : BigInt(e.historicalAvg),
+          suggested: e.suggested == null ? null : BigInt(e.suggested),
+          suggestionReason: e.reason,
+          suggestionKey: e.key,
+        },
+      });
+      updated++;
+    } else {
+      // New suggested line: the plan amount starts at the suggestion but is clearly marked as not yet edited.
+      await prisma.budgetLine.create({
+        data: {
+          budgetId,
+          group: e.group,
+          name: e.name,
+          amount: e.suggested == null ? null : BigInt(e.suggested),
+          historicalAvg: e.historicalAvg == null ? null : BigInt(e.historicalAvg),
+          suggested: e.suggested == null ? null : BigInt(e.suggested),
+          suggestionKey: e.key,
+          suggestionReason: e.reason,
+          effectiveFrom: dbDate(`${startMonth}-01`),
+          sortOrder: 1000 + created,
+        },
+      });
+      created++;
+    }
+  }
+  if (created || updated) await prisma.budget.update({ where: { id: budgetId }, data: { revision: { increment: 1 } } });
+  return { created, updated };
+}
+
+export { ymOf };

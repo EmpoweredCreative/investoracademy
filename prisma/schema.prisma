@@ -64,8 +64,8 @@ enum LedgerType {
   FEE
   ADJUSTMENT
   CASH_DEPOSIT // signed: + deposit, − withdrawal
-  DIVIDEND     // signed cash in (rare negative = reversal)
-  INTEREST     // signed: + interest earned, − margin interest charged
+  DIVIDEND // signed cash in (rare negative = reversal)
+  INTEREST // signed: + interest earned, − margin interest charged
 }
 
 enum CallPut {
@@ -85,14 +85,14 @@ enum WheelCategory {
 }
 
 enum CoreStatus {
-  ACTIVE  // building toward its share goal, or holding
+  ACTIVE // building toward its share goal, or holding
   EXITING // winding down (e.g. writing calls to get called away); no goal
 }
 
 enum BucketEntryKind {
-  PREMIUM_IN      // signed net of a wheel trade leg (a loss is negative)
+  PREMIUM_IN // signed net of a wheel trade leg (a loss is negative)
   DIVIDEND_IN
-  LOSS_FROM_CASH  // offsets a loss bigger than the available premium, so it never goes below $0
+  LOSS_FROM_CASH // offsets a loss bigger than the available premium, so it never goes below $0
   SPENT_ON_SHARES // premium that paid for shares (stockLotId), of this stock or another
   CASH_OUT
   ADJUST
@@ -227,41 +227,44 @@ enum FundamentalVerdict {
 // ─── MODELS ──────────────────────────────────────────────────
 
 model User {
-  id             String    @id @default(cuid())
-  name           String?
-  email          String    @unique
-  hashedPassword String
-  timezone       String    @default("America/New_York")
-  digestHour     Int       @default(16)
-  digestMinute   Int       @default(30)
-  notifyChannel  NotificationChannel   @default(IN_APP)
-  notifyFreq     NotificationFrequency @default(DAILY_DIGEST)
-  profileType    ProfileType?          // Foundation: how this person earns (asked on first visit)
-  includeTradingInNetWorth Boolean @default(true) // Foundation: count Trader's Corner accounts as assets
-  failedLogins   Int       @default(0)   // consecutive wrong passwords
-  lockedUntil    DateTime?               // sign-in refused until then (after too many wrong passwords)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id                       String                @id @default(cuid())
+  name                     String?
+  email                    String                @unique
+  hashedPassword           String
+  timezone                 String                @default("America/New_York")
+  digestHour               Int                   @default(16)
+  digestMinute             Int                   @default(30)
+  notifyChannel            NotificationChannel   @default(IN_APP)
+  notifyFreq               NotificationFrequency @default(DAILY_DIGEST)
+  profileType              ProfileType? // Foundation: how this person earns (asked on first visit)
+  includeTradingInNetWorth Boolean               @default(true) // Foundation: count Trader's Corner accounts as assets
+  lastBudgetId             String? // Stewardship: the budget picker remembers the last valid selection
+  failedLogins             Int                   @default(0) // consecutive wrong passwords
+  lockedUntil              DateTime? // sign-in refused until then (after too many wrong passwords)
+  createdAt                DateTime              @default(now())
+  updatedAt                DateTime              @updatedAt
 
-  accounts            Account[]
-  notifications       Notification[]
-  marketRoutineEntries MarketRoutineEntry[]
-  aiChartInsights     AIChartInsight[]
-  marketEnvironments  MarketEnvironment[]
-  brokerConnections   BrokerConnection[]
-  apiCredentials      ApiCredential[]
-  researchCriteria    ResearchCriteriaProfile?
-  researchStrategies  ResearchStrategy[]
-  incomeSources       IncomeSource[]
-  bills               Bill[]
-  debts               Debt[]
-  assets              Asset[]
-  netWorthSnapshots   NetWorthSnapshot[]
-  businessMonths      BusinessMonth[]
-  businessExpenses    BusinessExpense[]
-  financeChatMessages FinanceChatMessage[]
-  bankAccounts        BankAccount[]
-  debtPayments        DebtPayment[]
+  accounts               Account[]
+  notifications          Notification[]
+  marketRoutineEntries   MarketRoutineEntry[]
+  aiChartInsights        AIChartInsight[]
+  marketEnvironments     MarketEnvironment[]
+  brokerConnections      BrokerConnection[]
+  apiCredentials         ApiCredential[]
+  researchCriteria       ResearchCriteriaProfile?
+  researchStrategies     ResearchStrategy[]
+  incomeSources          IncomeSource[]
+  bills                  Bill[]
+  debts                  Debt[]
+  assets                 Asset[]
+  netWorthSnapshots      NetWorthSnapshot[]
+  businessMonths         BusinessMonth[]
+  businessExpenses       BusinessExpense[]
+  financeChatMessages    FinanceChatMessage[]
+  bankAccounts           BankAccount[]
+  debtPayments           DebtPayment[]
+  budgets                Budget[]
+  stewardshipConnections StewardshipConnection[]
 }
 
 // OAuth link to a brokerage login. Tokens are AES-256-GCM encrypted (src/lib/crypto.ts).
@@ -279,128 +282,128 @@ model BrokerConnection {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accounts         Account[]
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accounts Account[]
 
   @@unique([userId, provider])
 }
 
 model Account {
-  id                 String        @id @default(cuid())
-  userId             String
-  name               String
-  mode               AccountMode   @default(SIMULATED)
-  cashBalance        Decimal       @default(0) @db.Decimal(14, 4)
-  cashflowReserve    Decimal       @default(0) @db.Decimal(14, 4)
-  trackRoi           Boolean       @default(true) // Dashboard ROI counts this account's income and value
+  id                    String      @id @default(cuid())
+  userId                String
+  name                  String
+  mode                  AccountMode @default(SIMULATED)
+  cashBalance           Decimal     @default(0) @db.Decimal(14, 4)
+  cashflowReserve       Decimal     @default(0) @db.Decimal(14, 4)
+  trackRoi              Boolean     @default(true) // Dashboard ROI counts this account's income and value
   onboardingCompletedAt DateTime?
-  notes              String?
-  archivedAt         DateTime?
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  notes                 String?
+  archivedAt            DateTime?
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
 
   // Broker link (LIVE_SCHWAB). Schwab identifies accounts by an opaque hash.
   brokerConnectionId String?
-  brokerAccountHash  String?       @unique
+  brokerAccountHash  String?   @unique
   brokerAccountMask  String?
   brokerAccountType  String?
   lastSyncedAt       DateTime?
   lastSyncError      String?
-  syncedNetLiq       Decimal?      @db.Decimal(14, 4)
-  syncedBuyingPower  Decimal?      @db.Decimal(14, 4)
-  syncedDayPnl       Decimal?      @db.Decimal(14, 4)
-  syncedOptionValue  Decimal?      @db.Decimal(14, 4) // Net option market value at last sync (included in net liq)
-  syncedFuturesValue Decimal?      @db.Decimal(14, 4) // Linked futures account at last sync (Schwab's combined value minus brokerage), included in net liq
+  syncedNetLiq       Decimal?  @db.Decimal(14, 4)
+  syncedBuyingPower  Decimal?  @db.Decimal(14, 4)
+  syncedDayPnl       Decimal?  @db.Decimal(14, 4)
+  syncedOptionValue  Decimal?  @db.Decimal(14, 4) // Net option market value at last sync (included in net liq)
+  syncedFuturesValue Decimal?  @db.Decimal(14, 4) // Linked futures account at last sync (Schwab's combined value minus brokerage), included in net liq
 
-  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  brokerConnection   BrokerConnection? @relation(fields: [brokerConnectionId], references: [id], onDelete: SetNull)
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brokerConnection BrokerConnection? @relation(fields: [brokerConnectionId], references: [id], onDelete: SetNull)
 
-  underlyings            Underlying[]
-  strategyInstances      StrategyInstance[]
-  ledgerEntries          LedgerEntry[]
-  stockLots              StockLot[]
-  wheelTargets           WealthWheelTarget[]
-  valueSnapshots         AccountValueSnapshot[]
-  journalAttachments     JournalAttachment[]
-  journalNotes           JournalNote[]
-  tradePlans             TradePlan[]
-  wheelClassifications   WealthWheelClassification[]
-  csvImports             CsvImport[]
-  journalTrades          JournalTrade[]
-  researchIdeas          ResearchIdea[]
-  notifications          Notification[]
+  underlyings               Underlying[]
+  strategyInstances         StrategyInstance[]
+  ledgerEntries             LedgerEntry[]
+  stockLots                 StockLot[]
+  wheelTargets              WealthWheelTarget[]
+  valueSnapshots            AccountValueSnapshot[]
+  journalAttachments        JournalAttachment[]
+  journalNotes              JournalNote[]
+  tradePlans                TradePlan[]
+  wheelClassifications      WealthWheelClassification[]
+  csvImports                CsvImport[]
+  journalTrades             JournalTrade[]
+  researchIdeas             ResearchIdea[]
+  notifications             Notification[]
   fundamentalWatchlistItems FundamentalWatchlistItem[]
-  fundamentalResearch    FundamentalResearch[]
-  fundamentalSnapshots     FundamentalSnapshot[]
-  fundamentalChatThreads   FundamentalChatThread[]
-  finvizCsvImports         FinvizCsvImport[]
-  premiumBucketEntries     PremiumBucketEntry[]
-  dcfModels                DcfModel[]
-  companyReports           CompanyReport[]
-  companyReportJobs        CompanyReportJob[]
-  companyScores            CompanyScore[]
+  fundamentalResearch       FundamentalResearch[]
+  fundamentalSnapshots      FundamentalSnapshot[]
+  fundamentalChatThreads    FundamentalChatThread[]
+  finvizCsvImports          FinvizCsvImport[]
+  premiumBucketEntries      PremiumBucketEntry[]
+  dcfModels                 DcfModel[]
+  companyReports            CompanyReport[]
+  companyReportJobs         CompanyReportJob[]
+  companyScores             CompanyScore[]
 
   @@unique([userId, name])
 }
 
 model Underlying {
-  id            String        @id @default(cuid())
-  accountId     String
-  symbol        String
-  marginRequirement Decimal?   @db.Decimal(14, 2) // Schwab maintenance requirement for the shares held
-  currentPrice  Decimal?      @db.Decimal(12, 4)
-  style         HoldingStyle? // Portfolio category; null = automatic (index ETF → Core, yield ≥ 2% → Dividend, else Growth)
-  tradePlans    TradePlan[]
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  id                String        @id @default(cuid())
+  accountId         String
+  symbol            String
+  marginRequirement Decimal?      @db.Decimal(14, 2) // Schwab maintenance requirement for the shares held
+  currentPrice      Decimal?      @db.Decimal(12, 4)
+  style             HoldingStyle? // Portfolio category; null = automatic (index ETF → Core, yield ≥ 2% → Dividend, else Growth)
+  tradePlans        TradePlan[]
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
-  account       Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
-  strategyInstances      StrategyInstance[]
-  stockLots              StockLot[]
-  wheelClassification    WealthWheelClassification?
-  journalTrades          JournalTrade[]
-  researchIdeas          ResearchIdea[]
-  fundamentalResearch    FundamentalResearch[]
-  corePlan               CorePlan?
-  premiumBucketEntries   PremiumBucketEntry[]
-  ledgerEntries          LedgerEntry[]
+  strategyInstances    StrategyInstance[]
+  stockLots            StockLot[]
+  wheelClassification  WealthWheelClassification?
+  journalTrades        JournalTrade[]
+  researchIdeas        ResearchIdea[]
+  fundamentalResearch  FundamentalResearch[]
+  corePlan             CorePlan?
+  premiumBucketEntries PremiumBucketEntry[]
+  ledgerEntries        LedgerEntry[]
 
   @@unique([accountId, symbol])
 }
 
 model StrategyInstance {
-  id                     String              @id @default(cuid())
-  accountId              String
-  underlyingId           String
-  instrumentType         InstrumentType
-  strategyType           StrategyType?
-  strategyGroupId        String?
-  optionAction           OptionAction?
-  callPut                CallPut?
-  longShort              LongShort?
-  strike                 Decimal?            @db.Decimal(12, 2)
-  expiration             DateTime?
-  quantity               Decimal             @db.Decimal(12, 4)
-  status                 InstanceStatus      @default(OPEN)
-  finalizationReason     FinalizationReason?
-  finalizedAt            DateTime?
-  realizedOptionProfit   Decimal?            @db.Decimal(14, 4)
-  buyingPowerEffect      Decimal?            @db.Decimal(14, 2) // margin held for the trade (BPE)
-  bpeSource              String?             // SCHWAB | MANUAL | ESTIMATE
-  wheelCategoryOverride  WheelCategory?
-  notes                  String?
-  brokerSymbol           String?             // OCC option symbol from the broker, used to match closes
-  closedQuantity         Decimal             @default(0) @db.Decimal(12, 4)
-  createdAt              DateTime            @default(now())
-  updatedAt              DateTime            @updatedAt
+  id                    String              @id @default(cuid())
+  accountId             String
+  underlyingId          String
+  instrumentType        InstrumentType
+  strategyType          StrategyType?
+  strategyGroupId       String?
+  optionAction          OptionAction?
+  callPut               CallPut?
+  longShort             LongShort?
+  strike                Decimal?            @db.Decimal(12, 2)
+  expiration            DateTime?
+  quantity              Decimal             @db.Decimal(12, 4)
+  status                InstanceStatus      @default(OPEN)
+  finalizationReason    FinalizationReason?
+  finalizedAt           DateTime?
+  realizedOptionProfit  Decimal?            @db.Decimal(14, 4)
+  buyingPowerEffect     Decimal?            @db.Decimal(14, 2) // margin held for the trade (BPE)
+  bpeSource             String? // SCHWAB | MANUAL | ESTIMATE
+  wheelCategoryOverride WheelCategory?
+  notes                 String?
+  brokerSymbol          String? // OCC option symbol from the broker, used to match closes
+  closedQuantity        Decimal             @default(0) @db.Decimal(12, 4)
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
 
-  account                Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  underlying             Underlying          @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  underlying Underlying @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
 
-  ledgerEntries          LedgerEntry[]
-  journalTrade           JournalTrade?
-  premiumBucketEntries   PremiumBucketEntry[]
+  ledgerEntries        LedgerEntry[]
+  journalTrade         JournalTrade?
+  premiumBucketEntries PremiumBucketEntry[]
 
   @@index([accountId, status])
   @@index([underlyingId])
@@ -408,23 +411,23 @@ model StrategyInstance {
 }
 
 model LedgerEntry {
-  id                String         @id @default(cuid())
-  accountId         String
+  id                 String     @id @default(cuid())
+  accountId          String
   strategyInstanceId String?
-  underlyingId      String?        // the stock a dividend was paid on
-  type              LedgerType
-  amount            Decimal        @db.Decimal(14, 4)
-  description       String?
-  occurredAt        DateTime
-  externalRef       String?
-  fingerprint       String?
-  csvImportId       String?
-  createdAt         DateTime       @default(now())
+  underlyingId       String? // the stock a dividend was paid on
+  type               LedgerType
+  amount             Decimal    @db.Decimal(14, 4)
+  description        String?
+  occurredAt         DateTime
+  externalRef        String?
+  fingerprint        String?
+  csvImportId        String?
+  createdAt          DateTime   @default(now())
 
-  account           Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  strategyInstance  StrategyInstance? @relation(fields: [strategyInstanceId], references: [id], onDelete: SetNull)
-  underlying        Underlying?    @relation(fields: [underlyingId], references: [id], onDelete: SetNull)
-  csvImport         CsvImport?     @relation(fields: [csvImportId], references: [id], onDelete: SetNull)
+  account            Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  strategyInstance   StrategyInstance?   @relation(fields: [strategyInstanceId], references: [id], onDelete: SetNull)
+  underlying         Underlying?         @relation(fields: [underlyingId], references: [id], onDelete: SetNull)
+  csvImport          CsvImport?          @relation(fields: [csvImportId], references: [id], onDelete: SetNull)
   premiumBucketEntry PremiumBucketEntry?
 
   @@unique([accountId, externalRef])
@@ -439,36 +442,36 @@ model StockLot {
   acquiredAt       DateTime
   quantity         Decimal    @db.Decimal(12, 4)
   remaining        Decimal    @db.Decimal(12, 4)
-  costBasis        Decimal    @db.Decimal(14, 4)  // Original total cost (purchase price × qty + fees)
-  premiumReduction Decimal    @default(0) @db.Decimal(14, 4)  // Total premium applied to reduce cost basis
+  costBasis        Decimal    @db.Decimal(14, 4) // Original total cost (purchase price × qty + fees)
+  premiumReduction Decimal    @default(0) @db.Decimal(14, 4) // Total premium applied to reduce cost basis
   fundedBy         LotFunding @default(CASH)
-  premiumFundedQty Decimal    @default(0) @db.Decimal(12, 4)  // Shares in this lot paid for with core premium
-  proceeds         Decimal    @default(0) @db.Decimal(14, 4)  // Sale proceeds of the shares sold from this lot
+  premiumFundedQty Decimal    @default(0) @db.Decimal(12, 4) // Shares in this lot paid for with core premium
+  proceeds         Decimal    @default(0) @db.Decimal(14, 4) // Sale proceeds of the shares sold from this lot
   createdAt        DateTime   @default(now())
 
-  account       Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  underlying    Underlying @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  underlying Underlying @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
 
   @@index([accountId, underlyingId, acquiredAt])
 }
 
 // Settings for a CORE stock (being core itself is WealthWheelClassification.category = CORE).
 model CorePlan {
-  id                      String       @id @default(cuid())
-  underlyingId            String       @unique
-  status                  CoreStatus   @default(ACTIVE)
-  shareGoal               Int?
+  id             String     @id @default(cuid())
+  underlyingId   String     @unique
+  status         CoreStatus @default(ACTIVE)
+  shareGoal      Int?
   /// A goal set as a % of the account: the % and price it was converted at.
-  goalPct                 Decimal?     @db.Decimal(6, 2)
-  goalPriceAtSet          Decimal?     @db.Decimal(12, 4)
-  goalSetAt               DateTime?
-  goalReachedAt           DateTime?    // set once, when the "goal reached" notice went out
+  goalPct        Decimal?   @db.Decimal(6, 2)
+  goalPriceAtSet Decimal?   @db.Decimal(12, 4)
+  goalSetAt      DateTime?
+  goalReachedAt  DateTime? // set once, when the "goal reached" notice went out
   /// Wheel trades and dividends count from this date (null = all history).
-  countFrom               DateTime?
-  createdAt              DateTime     @default(now())
-  updatedAt               DateTime     @updatedAt
+  countFrom      DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
 
-  underlying              Underlying   @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
+  underlying Underlying @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
 }
 
 // Signed ledger for a CORE stock's wheel income and premium spending. Balance = premium to spend.
@@ -488,24 +491,24 @@ model PremiumBucketEntry {
   occurredAt         DateTime
   createdAt          DateTime        @default(now())
 
-  account            Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  underlying         Underlying        @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
-  strategyInstance   StrategyInstance? @relation(fields: [strategyInstanceId], references: [id], onDelete: SetNull)
-  ledgerEntry        LedgerEntry?      @relation(fields: [ledgerEntryId], references: [id], onDelete: Cascade)
+  account          Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  underlying       Underlying        @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
+  strategyInstance StrategyInstance? @relation(fields: [strategyInstanceId], references: [id], onDelete: SetNull)
+  ledgerEntry      LedgerEntry?      @relation(fields: [ledgerEntryId], references: [id], onDelete: Cascade)
 
   @@index([accountId, underlyingId, occurredAt])
   @@index([strategyInstanceId])
 }
 
 model WealthWheelTarget {
-  id           String        @id @default(cuid())
-  accountId    String
-  category     WheelCategory
-  targetPct    Decimal       @db.Decimal(5, 2)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id        String        @id @default(cuid())
+  accountId String
+  category  WheelCategory
+  targetPct Decimal       @db.Decimal(5, 2)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
 
-  account      Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@unique([accountId, category])
 }
@@ -518,212 +521,212 @@ model WealthWheelClassification {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  account      Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  underlying   Underlying    @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  underlying Underlying @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
 
   @@unique([accountId, underlyingId])
 }
 
 model CsvImport {
-  id            String    @id @default(cuid())
-  accountId     String
-  fileName      String
-  fileSha256    String
-  rowCount      Int
-  newCount      Int
-  dupCount      Int
-  committedAt   DateTime?
-  createdAt     DateTime  @default(now())
+  id          String    @id @default(cuid())
+  accountId   String
+  fileName    String
+  fileSha256  String
+  rowCount    Int
+  newCount    Int
+  dupCount    Int
+  committedAt DateTime?
+  createdAt   DateTime  @default(now())
 
-  account       Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account       Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
   ledgerEntries LedgerEntry[]
 
   @@unique([accountId, fileSha256])
 }
 
 model JournalTrade {
-  id                  String         @id @default(cuid())
-  accountId           String
-  strategyInstanceId  String?        @unique
-  underlyingId        String
-  strike              Decimal?       @db.Decimal(12, 2)
-  callPut             CallPut?
-  longShort           LongShort?
-  quantity            Decimal?       @db.Decimal(12, 4)
-  entryDelta          Decimal?       @db.Decimal(6, 4)
-  entryPrice          Decimal?       @db.Decimal(12, 4)
-  entryDateTime       DateTime?
-  targetPrice         Decimal?       @db.Decimal(12, 4)
-  stopPrice           Decimal?       @db.Decimal(12, 4)
-  exitPrice           Decimal?       @db.Decimal(12, 4)
-  exitDateTime        DateTime?
-  rewardRatio         Decimal?       @db.Decimal(8, 4)
-  riskPct             Decimal?       @db.Decimal(8, 4)
-  thesisNotes         String?
-  outcomeRating       OutcomeRating?
-  wheelCategoryOverride WheelCategory?
-  marketEnvironmentAtEntry   String?
-  environmentScoreAtEntry    Int?
-  humanAIAlignmentAtEntry   Decimal?   @db.Decimal(5, 2)
-  routineCompletedAtEntry   Boolean    @default(false)
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
+  id                       String         @id @default(cuid())
+  accountId                String
+  strategyInstanceId       String?        @unique
+  underlyingId             String
+  strike                   Decimal?       @db.Decimal(12, 2)
+  callPut                  CallPut?
+  longShort                LongShort?
+  quantity                 Decimal?       @db.Decimal(12, 4)
+  entryDelta               Decimal?       @db.Decimal(6, 4)
+  entryPrice               Decimal?       @db.Decimal(12, 4)
+  entryDateTime            DateTime?
+  targetPrice              Decimal?       @db.Decimal(12, 4)
+  stopPrice                Decimal?       @db.Decimal(12, 4)
+  exitPrice                Decimal?       @db.Decimal(12, 4)
+  exitDateTime             DateTime?
+  rewardRatio              Decimal?       @db.Decimal(8, 4)
+  riskPct                  Decimal?       @db.Decimal(8, 4)
+  thesisNotes              String?
+  outcomeRating            OutcomeRating?
+  wheelCategoryOverride    WheelCategory?
+  marketEnvironmentAtEntry String?
+  environmentScoreAtEntry  Int?
+  humanAIAlignmentAtEntry  Decimal?       @db.Decimal(5, 2)
+  routineCompletedAtEntry  Boolean        @default(false)
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
 
-  account             Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  underlying          Underlying       @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
-  strategyInstance    StrategyInstance? @relation(fields: [strategyInstanceId], references: [id], onDelete: SetNull)
+  account          Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  underlying       Underlying        @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
+  strategyInstance StrategyInstance? @relation(fields: [strategyInstanceId], references: [id], onDelete: SetNull)
 
   @@index([accountId])
 }
 
 model ResearchIdea {
-  id                    String        @id @default(cuid())
+  id                    String         @id @default(cuid())
   accountId             String
   underlyingId          String
   strategyType          StrategyType
   dte                   Int?
-  atr                   Decimal?      @db.Decimal(10, 4)
-  strikes               String?          // legacy – kept for backward compat
-  deltas                String?          // legacy – kept for backward compat
-  netCredit             Decimal?      @db.Decimal(12, 4)
-  bpe                   Decimal?      @db.Decimal(14, 4)
-  netDelta              Decimal?      @db.Decimal(10, 4)
-  roi                   Decimal?      @db.Decimal(8, 4)
-  roid                  Decimal?      @db.Decimal(8, 4)
+  atr                   Decimal?       @db.Decimal(10, 4)
+  strikes               String? // legacy – kept for backward compat
+  deltas                String? // legacy – kept for backward compat
+  netCredit             Decimal?       @db.Decimal(12, 4)
+  bpe                   Decimal?       @db.Decimal(14, 4)
+  netDelta              Decimal?       @db.Decimal(10, 4)
+  roi                   Decimal?       @db.Decimal(8, 4)
+  roid                  Decimal?       @db.Decimal(8, 4)
   notes                 String?
   wheelCategoryOverride WheelCategory?
   convertedToJournalId  String?
 
   // ── Strategy-specific typed fields ───────────────────────
-  price                 Decimal?      @db.Decimal(12, 4)  // Current stock price
-  month                 String?                            // Expiration month label
+  price Decimal? @db.Decimal(12, 4) // Current stock price
+  month String? // Expiration month label
 
   // Single-leg / primary short leg (CC, SP, BPS, BCS, TS)
-  shortStrike           Decimal?      @db.Decimal(12, 4)
-  shortDelta            Decimal?      @db.Decimal(6, 4)
-  longStrike            Decimal?      @db.Decimal(12, 4)  // Protective long leg (BPS, BCS)
+  shortStrike Decimal? @db.Decimal(12, 4)
+  shortDelta  Decimal? @db.Decimal(6, 4)
+  longStrike  Decimal? @db.Decimal(12, 4) // Protective long leg (BPS, BCS)
 
   // Multi-leg: call side (IC, SS)
-  shortCallStrike       Decimal?      @db.Decimal(12, 4)
-  shortCallDelta        Decimal?      @db.Decimal(6, 4)
-  longCallStrike        Decimal?      @db.Decimal(12, 4)
+  shortCallStrike Decimal? @db.Decimal(12, 4)
+  shortCallDelta  Decimal? @db.Decimal(6, 4)
+  longCallStrike  Decimal? @db.Decimal(12, 4)
 
   // Multi-leg: put side (IC, SS)
-  shortPutStrike        Decimal?      @db.Decimal(12, 4)
-  shortPutDelta         Decimal?      @db.Decimal(6, 4)
-  longPutStrike         Decimal?      @db.Decimal(12, 4)
+  shortPutStrike Decimal? @db.Decimal(12, 4)
+  shortPutDelta  Decimal? @db.Decimal(6, 4)
+  longPutStrike  Decimal? @db.Decimal(12, 4)
 
   // Short Strangle extras
-  earningsDate          String?
-  expectedGap           Decimal?      @db.Decimal(10, 4)
-  expiration            String?
+  earningsDate String?
+  expectedGap  Decimal? @db.Decimal(10, 4)
+  expiration   String?
 
   // Time Spread extras
-  spreadSubType         String?                            // Diag Call, Diag Put, Horiz Call, Horiz Put
-  longStrikeExp         String?
-  longStrikeDebit       Decimal?      @db.Decimal(12, 4)
-  shortStrikeExp        String?
-  shortStrikeCredit     Decimal?      @db.Decimal(12, 4)
+  spreadSubType     String? // Diag Call, Diag Put, Horiz Call, Horiz Put
+  longStrikeExp     String?
+  longStrikeDebit   Decimal? @db.Decimal(12, 4)
+  shortStrikeExp    String?
+  shortStrikeCredit Decimal? @db.Decimal(12, 4)
 
-  createdAt             DateTime      @default(now())
-  updatedAt             DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  account               Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  underlying            Underlying    @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  underlying Underlying @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
 
   @@index([accountId, strategyType])
 }
 
 model Notification {
-  id         String    @id @default(cuid())
-  userId     String
-  accountId  String?
-  title      String
-  body       String
-  read       Boolean   @default(false)
-  sentAt     DateTime?
-  createdAt  DateTime  @default(now())
+  id        String    @id @default(cuid())
+  userId    String
+  accountId String?
+  title     String
+  body      String
+  read      Boolean   @default(false)
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
 
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  account    Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account Account? @relation(fields: [accountId], references: [id], onDelete: SetNull)
 
   @@index([userId, read])
 }
 
 model MarketRoutineEntry {
-  id                   String              @id @default(cuid())
-  userId               String
-  date                 DateTime            @db.Date
-  humanMarketBias      MarketBias?
-  shortTermTrend       MarketBias?
-  intermediateTrend    MarketBias?
-  longTermTrend        MarketBias?
-  volatilityCondition  VolatilityCondition?
-  breadthCondition     BreadthCondition?
-  narrativeTags        String[]
-  notes                String?
-  routineCompleted     Boolean             @default(false)
-  stepsCompleted       String[]            @default([]) // Trader's Corner routine step keys done today
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
+  id                  String               @id @default(cuid())
+  userId              String
+  date                DateTime             @db.Date
+  humanMarketBias     MarketBias?
+  shortTermTrend      MarketBias?
+  intermediateTrend   MarketBias?
+  longTermTrend       MarketBias?
+  volatilityCondition VolatilityCondition?
+  breadthCondition    BreadthCondition?
+  narrativeTags       String[]
+  notes               String?
+  routineCompleted    Boolean              @default(false)
+  stepsCompleted      String[]             @default([]) // Trader's Corner routine step keys done today
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
 
-  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  symbolBiases         MarketRoutineSymbolBias[]
+  user         User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  symbolBiases MarketRoutineSymbolBias[]
 
   @@unique([userId, date])
   @@index([userId])
 }
 
 model MarketRoutineSymbolBias {
-  id                   String              @id @default(cuid())
+  id                   String      @id @default(cuid())
   marketRoutineEntryId String
   symbol               String
-  category             String              // INDICES | SECTORS
+  category             String // INDICES | SECTORS
   bias                 MarketBias?
-  dailyVolume          Decimal?            @db.Decimal(18, 0)  // numeric volume for sector rotation insights
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
+  dailyVolume          Decimal?    @db.Decimal(18, 0) // numeric volume for sector rotation insights
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
 
-  marketRoutineEntry   MarketRoutineEntry  @relation(fields: [marketRoutineEntryId], references: [id], onDelete: Cascade)
+  marketRoutineEntry MarketRoutineEntry @relation(fields: [marketRoutineEntryId], references: [id], onDelete: Cascade)
 
   @@unique([marketRoutineEntryId, symbol])
   @@index([marketRoutineEntryId])
 }
 
 model AIChartInsight {
-  id                    String            @id @default(cuid())
-  userId                String
-  date                  DateTime          @db.Date
-  symbol                String
-  timeframe             String?
-  aiTrendAssessment     MarketBias?
-  aiMomentumAssessment  String?
+  id                   String             @id @default(cuid())
+  userId               String
+  date                 DateTime           @db.Date
+  symbol               String
+  timeframe            String?
+  aiTrendAssessment    MarketBias?
+  aiMomentumAssessment String?
   aiMAStatus           AIMaStatus?
   aiVolumeCondition    AIVolumeCondition?
-  aiStructureNotes      String?
-  aiConfidenceScore     Int?
+  aiStructureNotes     String?
+  aiConfidenceScore    Int?
   sourceType           ChartSourceType    @default(CHART_UPLOAD)
   rawAIResponse        Json?
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @updatedAt
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 
-  user                  User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, date])
 }
 
 model MarketEnvironment {
-  id                    String    @id @default(cuid())
+  id                    String   @id @default(cuid())
   userId                String
-  date                  DateTime  @db.Date
+  date                  DateTime @db.Date
   environmentScore      Int
   environmentLabel      String
   environmentConfidence Int
-  alignmentScore        Decimal?  @db.Decimal(5, 2)
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  alignmentScore        Decimal? @db.Decimal(5, 2)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
-  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, date])
   @@index([userId])
@@ -738,8 +741,8 @@ model FinvizCsvImport {
   rowCount  Int      @default(0)
   createdAt DateTime @default(now())
 
-  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  items     FundamentalWatchlistItem[]
+  account Account                    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  items   FundamentalWatchlistItem[]
 
   @@index([accountId])
 }
@@ -760,8 +763,8 @@ model FundamentalWatchlistItem {
   analyzedAt       DateTime?
   updatedAt        DateTime                   @updatedAt
 
-  account          Account                    @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  finvizImport     FinvizCsvImport?           @relation(fields: [finvizImportId], references: [id], onDelete: SetNull)
+  account      Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  finvizImport FinvizCsvImport? @relation(fields: [finvizImportId], references: [id], onDelete: SetNull)
 
   @@unique([accountId, symbol])
   @@index([accountId])
@@ -769,33 +772,33 @@ model FundamentalWatchlistItem {
 }
 
 model FundamentalSnapshot {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
   accountId          String
   symbol             String
-  fetchedAt          DateTime @default(now())
-  price              Decimal? @db.Decimal(14, 4)
-  trailingPe         Decimal? @db.Decimal(12, 4)
-  forwardPe          Decimal? @db.Decimal(12, 4)
-  pegRatio           Decimal? @db.Decimal(12, 4)
-  enterpriseToEbitda Decimal? @db.Decimal(12, 4)
-  priceToBook        Decimal? @db.Decimal(12, 4)
-  priceToSales       Decimal? @db.Decimal(12, 4)
-  debtToEquity       Decimal? @db.Decimal(12, 4)
-  returnOnEquity     Decimal? @db.Decimal(12, 4)
-  profitMargins      Decimal? @db.Decimal(12, 4)
+  fetchedAt          DateTime  @default(now())
+  price              Decimal?  @db.Decimal(14, 4)
+  trailingPe         Decimal?  @db.Decimal(12, 4)
+  forwardPe          Decimal?  @db.Decimal(12, 4)
+  pegRatio           Decimal?  @db.Decimal(12, 4)
+  enterpriseToEbitda Decimal?  @db.Decimal(12, 4)
+  priceToBook        Decimal?  @db.Decimal(12, 4)
+  priceToSales       Decimal?  @db.Decimal(12, 4)
+  debtToEquity       Decimal?  @db.Decimal(12, 4)
+  returnOnEquity     Decimal?  @db.Decimal(12, 4)
+  profitMargins      Decimal?  @db.Decimal(12, 4)
   nextEarningsDate   DateTime? @db.Date
   raw                Json?
-  financialHistory Json?    // Annual statements from Yahoo fundamentalsTimeSeries (for DCF)
-  historyFetchedAt DateTime?
+  financialHistory   Json? // Annual statements from Yahoo fundamentalsTimeSeries (for DCF)
+  historyFetchedAt   DateTime?
 
-  account            Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@unique([accountId, symbol])
   @@index([accountId])
 }
 
 model FundamentalResearch {
-  id                    String                    @id @default(cuid())
+  id                    String                   @id @default(cuid())
   accountId             String
   symbol                String
   underlyingId          String?
@@ -805,20 +808,20 @@ model FundamentalResearch {
   brandPricingPower     Int?
   brandLoyalty          Int?
   brandTrust            Int?
-  situationType         FundamentalSituationType  @default(STANDARD)
+  situationType         FundamentalSituationType @default(STANDARD)
   situationChecklist    Json?
   earningsReviewedAt    DateTime?
   earningsNotes         String?
-  annualEpsGrowth       Decimal?                  @db.Decimal(10, 4)
-  revenueGrowth         Decimal?                  @db.Decimal(10, 4)
+  annualEpsGrowth       Decimal?                 @db.Decimal(10, 4)
+  revenueGrowth         Decimal?                 @db.Decimal(10, 4)
   verdict               FundamentalVerdict?
   notes                 String?
   bollingerChecklist    Json?
-  createdAt             DateTime                  @default(now())
-  updatedAt             DateTime                  @updatedAt
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
 
-  account               Account                   @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  underlying            Underlying?               @relation(fields: [underlyingId], references: [id], onDelete: SetNull)
+  account    Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  underlying Underlying? @relation(fields: [underlyingId], references: [id], onDelete: SetNull)
 
   @@unique([accountId, symbol])
   @@index([accountId])
@@ -831,8 +834,8 @@ model FundamentalChatThread {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  messages  FundamentalChatMessage[]
+  account  Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  messages FundamentalChatMessage[]
 
   @@unique([accountId, symbol])
   @@index([accountId])
@@ -844,10 +847,10 @@ model FundamentalChatMessage {
   role            String
   content         String
   contextSnapshot Json?
-  toolEvents      Json?    // Claude tool calls made while answering (name, input, summary)
+  toolEvents      Json? // Claude tool calls made while answering (name, input, summary)
   createdAt       DateTime @default(now())
 
-  thread          FundamentalChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  thread FundamentalChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
 
   @@index([threadId])
 }
@@ -860,7 +863,7 @@ model ResearchCriteriaProfile {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // Saved DCF runs per symbol (assumptions + computed outputs).
@@ -874,7 +877,7 @@ model DcfModel {
   createdBy   String   @default("user") // "user" | "claude"
   createdAt   DateTime @default(now())
 
-  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId, symbol, createdAt])
 }
@@ -885,14 +888,14 @@ model SecFiling {
   cik          String
   symbol       String
   accession    String    @unique
-  form         String    // 10-K | 20-F (amendments only when no original exists)
+  form         String // 10-K | 20-F (amendments only when no original exists)
   fiscalYear   Int
   periodEnd    DateTime
   filedAt      DateTime
   url          String
-  sections     Json      // { business, riskFactors, mdna, marketRisk } plain text
-  riskHeadings Json      // [{ category, title }]
-  digest       Json?     // AI summary of the filing (see src/lib/sec/digest.ts)
+  sections     Json // { business, riskFactors, mdna, marketRisk } plain text
+  riskHeadings Json // [{ category, title }]
+  digest       Json? // AI summary of the filing (see src/lib/sec/digest.ts)
   digestModel  String?
   digestedAt   DateTime?
   fetchedAt    DateTime  @default(now())
@@ -906,13 +909,13 @@ model CompanyReport {
   id        String   @id @default(cuid())
   accountId String
   symbol    String
-  lensKey   String   // buffett | lynch | druckenmiller | strategy:<id> | none
+  lensKey   String // buffett | lynch | druckenmiller | strategy:<id> | none
   report    Json
   sources   Json?
   model     String
   createdAt DateTime @default(now())
 
-  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId, symbol, lensKey, createdAt])
 }
@@ -923,31 +926,31 @@ model ResearchStrategy {
   userId        String
   name          String
   baseLens      String?
-  finvizFilters Json     // string[] of Finviz filter codes
-  criteria      Json     // CriteriaProfile (src/lib/fundamentals/criteria.ts)
-  questions     Json     // string[]
+  finvizFilters Json // string[] of Finviz filter codes
+  criteria      Json // CriteriaProfile (src/lib/fundamentals/criteria.ts)
+  questions     Json // string[]
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
 
 // Per-user API keys for third-party data services (e.g. Finviz Elite), encrypted with TOKEN_ENCRYPTION_KEY.
 model ApiCredential {
-  id         String    @id @default(cuid())
-  userId     String
-  provider   String    // finviz | simplefin
-  secret     String    // encryptSecret() payload, never returned to the browser
-  hint       String    // last 4 characters, for display
-  verifiedAt DateTime?
+  id           String    @id @default(cuid())
+  userId       String
+  provider     String // finviz | simplefin
+  secret       String // encryptSecret() payload, never returned to the browser
+  hint         String // last 4 characters, for display
+  verifiedAt   DateTime?
   lastSyncedAt DateTime? // last successful data pull (simplefin)
-  lastError  String?   // last sync problem, shown in Settings
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  lastError    String? // last sync problem, shown in Settings
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, provider])
 }
@@ -958,14 +961,14 @@ model CompanyReportJob {
   accountId  String
   symbol     String
   lensKey    String
-  status     String    // RUNNING | DONE | ERROR
+  status     String // RUNNING | DONE | ERROR
   stages     Json      @default("[]")
   error      String?
   reportId   String?
   startedAt  DateTime  @default(now())
   finishedAt DateTime?
 
-  account    Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId, symbol, lensKey, startedAt])
 }
@@ -977,11 +980,11 @@ model CompanyScore {
   symbol     String
   lensKey    String
   score      Int?
-  confidence String   // HIGH | MEDIUM | LOW
-  result     Json     // ScoreResult: pillars, caps, strengths, weaknesses
+  confidence String // HIGH | MEDIUM | LOW
+  result     Json // ScoreResult: pillars, caps, strengths, weaknesses
   computedAt DateTime @default(now())
 
-  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@unique([accountId, symbol, lensKey])
   @@index([accountId, lensKey])
@@ -1066,7 +1069,7 @@ model IncomeSource {
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
-  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
@@ -1084,31 +1087,31 @@ model Bill {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
-  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
 
 model Debt {
-  id             String    @id @default(cuid())
-  userId         String
-  lender         String
-  type           DebtType
-  balance        Decimal   @db.Decimal(14, 2)
-  balanceAsOf    DateTime  @db.Date
-  monthlyPayment Decimal   @db.Decimal(14, 2)
-  apr            Decimal?  @db.Decimal(6, 3)  // annual %, e.g. 22.990
-  aprIsEstimate  Boolean   @default(false)
-  creditLimit    Decimal?  @db.Decimal(14, 2) // credit cards, for utilization
+  id              String    @id @default(cuid())
+  userId          String
+  lender          String
+  type            DebtType
+  balance         Decimal   @db.Decimal(14, 2)
+  balanceAsOf     DateTime  @db.Date
+  monthlyPayment  Decimal   @db.Decimal(14, 2)
+  apr             Decimal?  @db.Decimal(6, 3) // annual %, e.g. 22.990
+  aprIsEstimate   Boolean   @default(false)
+  creditLimit     Decimal?  @db.Decimal(14, 2) // credit cards, for utilization
   // Mortgage escrow (monthly) for full PITI
-  escrowTaxes    Decimal?  @db.Decimal(14, 2)
-  escrowInsurance Decimal? @db.Decimal(14, 2)
-  pmi            Decimal?  @db.Decimal(14, 2)
-  paidOffAt      DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  escrowTaxes     Decimal?  @db.Decimal(14, 2)
+  escrowInsurance Decimal?  @db.Decimal(14, 2)
+  pmi             Decimal?  @db.Decimal(14, 2)
+  paidOffAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   securedAssets  Asset[]
   bankAccount    BankAccount?
   payments       DebtPayment[]
@@ -1125,12 +1128,12 @@ model Asset {
   value           Decimal   @db.Decimal(14, 2)
   valueIsEstimate Boolean   @default(false)
   asOf            DateTime  @db.Date
-  securesDebtId   String?   // the loan this home/vehicle backs, for equity
+  securesDebtId   String? // the loan this home/vehicle backs, for equity
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  securesDebt     Debt?     @relation(fields: [securesDebtId], references: [id], onDelete: SetNull)
+  user        User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  securesDebt Debt? @relation(fields: [securesDebtId], references: [id], onDelete: SetNull)
 
   @@index([userId])
 }
@@ -1145,7 +1148,7 @@ model NetWorthSnapshot {
   liquid      Decimal  @db.Decimal(14, 2)
   createdAt   DateTime @default(now())
 
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, month])
 }
@@ -1171,7 +1174,7 @@ model BusinessMonth {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, month])
 }
@@ -1187,7 +1190,7 @@ model BusinessExpense {
   createdAt DateTime                @default(now())
   updatedAt DateTime                @updatedAt
 
-  user      User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, month])
 }
@@ -1197,7 +1200,7 @@ model BusinessExpense {
 model FinanceChatMessage {
   id               String   @id @default(cuid())
   userId           String
-  role             String   // user | assistant
+  role             String // user | assistant
   kind             String   @default("chat") // chat | statement (screenshot read)
   content          String
   toolEvents       Json?
@@ -1212,7 +1215,7 @@ model FinanceChatMessage {
   costUsd          Decimal? @db.Decimal(10, 5)
   createdAt        DateTime @default(now())
 
-  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
 }
@@ -1225,7 +1228,7 @@ model AccountValueSnapshot {
   value     Decimal  @db.Decimal(14, 2)
   createdAt DateTime @default(now())
 
-  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@unique([accountId, month])
 }
@@ -1262,7 +1265,7 @@ model JournalAttachment {
   thumb     Bytes // ~480px preview
   createdAt DateTime              @default(now())
 
-  account   Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId, tradeKey])
 }
@@ -1278,7 +1281,7 @@ model JournalNote {
   createdAt  DateTime        @default(now())
   updatedAt  DateTime        @updatedAt
 
-  account    Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId, tradeKey, occurredAt])
 }
@@ -1318,8 +1321,8 @@ model TradePlan {
   createdAt                DateTime        @default(now())
   updatedAt                DateTime        @updatedAt
 
-  account                  Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  underlying               Underlying      @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  underlying Underlying @relation(fields: [underlyingId], references: [id], onDelete: Cascade)
 
   @@index([accountId, status])
 }
@@ -1327,24 +1330,24 @@ model TradePlan {
 /// An account seen through a read-only bank aggregator (SimpleFIN Bridge). Linking one to a
 /// Debt makes the bank the source of truth for that debt's balance.
 model BankAccount {
-  id           String    @id @default(cuid())
-  userId       String
-  provider     String    @default("simplefin")
-  externalId   String    // the aggregator's account id
-  institution  String?
-  name         String
-  currency     String?
-  balance      Decimal   @db.Decimal(14, 2) // as reported: loans and cards are negative
-  balanceDate  DateTime
-  debtId       String?   @unique
+  id          String   @id @default(cuid())
+  userId      String
+  provider    String   @default("simplefin")
+  externalId  String // the aggregator's account id
+  institution String?
+  name        String
+  currency    String?
+  balance     Decimal  @db.Decimal(14, 2) // as reported: loans and cards are negative
+  balanceDate DateTime
+  debtId      String?  @unique
   /// The user picked "not a debt" for this account, so auto-linking leaves it alone.
-  ignored      Boolean   @default(false)
-  lastSeenAt   DateTime
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  ignored     Boolean  @default(false)
+  lastSeenAt  DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  debt         Debt?     @relation(fields: [debtId], references: [id], onDelete: SetNull)
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  debt Debt? @relation(fields: [debtId], references: [id], onDelete: SetNull)
 
   @@unique([userId, provider, externalId])
 }
@@ -1354,15 +1357,15 @@ model DebtPayment {
   id          String   @id @default(cuid())
   userId      String
   debtId      String
-  source      String   // simplefin | manual
-  externalId  String?  // the bank's transaction id, for de-duplication
+  source      String // simplefin | manual
+  externalId  String? // the bank's transaction id, for de-duplication
   date        DateTime @db.Date
   amount      Decimal  @db.Decimal(14, 2)
   description String
   createdAt   DateTime @default(now())
 
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  debt        Debt     @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  debt Debt @relation(fields: [debtId], references: [id], onDelete: Cascade)
 
   @@unique([debtId, externalId])
   @@index([userId, date])
@@ -1379,7 +1382,364 @@ model DebtBalanceSnapshot {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  debt      Debt     @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  debt Debt @relation(fields: [debtId], references: [id], onDelete: Cascade)
 
   @@unique([debtId, date])
+}
+
+// ─── STEWARDSHIP: BUDGETS ────────────────────────────────────
+// Additive only. Foundation tables above stay untouched; budgets migrated from them
+// keep a ledger row per source record (StewardshipMigrationRecord) for reconciliation
+// and rollback. Money is stored in integer minor units (cents) as BigInt.
+
+enum BudgetKind {
+  PERSONAL
+  BUSINESS
+}
+
+enum BudgetStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum BudgetLineGroup {
+  INCOME
+  EXPENSE
+  DEBT_SERVICE
+  ALLOCATION
+}
+
+enum BudgetSchedule {
+  WEEKLY
+  BIWEEKLY
+  SEMIMONTHLY
+  MONTHLY
+  QUARTERLY
+  ANNUAL
+  ONE_TIME
+  CUSTOM
+}
+
+/// One independent budget. A login can own many, of either kind, active at once.
+model Budget {
+  id              String       @id @default(cuid())
+  userId          String
+  name            String
+  kind            BudgetKind
+  status          BudgetStatus @default(DRAFT)
+  currency        String       @default("USD")
+  /// First day of the first month this budget covers.
+  startMonth      DateTime     @db.Date
+  /// Optional estimate entered during setup (minor units); never treated as actual income.
+  estimatedIncome BigInt?
+  /// Where the setup flow was left: type | sources | import | review | done.
+  setupStep       String       @default("type")
+  /// Unused plan amounts carry into the next month when on.
+  carryover       Boolean      @default(false)
+  /// Bumped on every plan change; used for tab-conflict and stale-proposal checks.
+  revision        Int          @default(0)
+  activatedAt     DateTime?
+  /// "foundation" when created by the Stewardship migration.
+  origin          String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  user              User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lines             BudgetLine[]
+  transactions      BudgetTransaction[]
+  versions          BudgetVersion[]
+  proposals         BudgetProposal[]
+  imports           BudgetImportBatch[]
+  reviewItems       BudgetReviewItem[]
+  sourceAssignments BudgetSourceAssignment[]
+  invoices          BudgetInvoice[]
+  notes             BudgetNote[]
+
+  @@index([userId, status])
+}
+
+/// A plan line: one income source, expense, debt payment or allocation.
+model BudgetLine {
+  id               String          @id @default(cuid())
+  budgetId         String
+  group            BudgetLineGroup
+  name             String
+  category         String?
+  sortOrder        Int             @default(0)
+  /// Planned amount per occurrence, minor units. Null = not set yet (distinct from zero).
+  amount           BigInt?
+  schedule         BudgetSchedule  @default(MONTHLY)
+  /// CUSTOM schedules: every N months.
+  intervalMonths   Int?
+  /// Day of month the item usually lands (1–31).
+  dueDay           Int?
+  /// First and last month (first day) this plan applies to.
+  effectiveFrom    DateTime        @db.Date
+  effectiveTo      DateTime?       @db.Date
+  /// A savings/payoff goal for allocations and debts (minor units).
+  target           BigInt?
+  /// Business: when a receivable is expected to be collected.
+  expectedOn       DateTime?       @db.Date
+  note             String?
+  /// Included in totals and analysis.
+  included         Boolean         @default(true)
+  /// Locked lines are never changed by Foresight or sync, only by the user.
+  locked           Boolean         @default(false)
+  /// The user has edited this line by hand.
+  userEdited       Boolean         @default(false)
+  /// Lines split by a "this and future months" edit share a series id.
+  seriesId         String?
+  /// Evidence columns for Review & Customize (minor units per month).
+  historicalAvg    BigInt?
+  suggested        BigInt?
+  suggestionKey    String?
+  suggestionReason String?
+  /// Link to a Foundation debt for debt-service lines.
+  debtId           String?
+  /// Provenance, e.g. foundation:bill:<id>, import:<batch>:<sheet>:<row>.
+  sourceRef        String?
+  /// Soft delete keeps removed suggestions removed after a regeneration.
+  deletedAt        DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  budget       Budget               @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  overrides    BudgetLineOverride[]
+  transactions BudgetTransaction[]
+
+  @@index([budgetId, group, sortOrder])
+  @@index([budgetId, suggestionKey])
+}
+
+/// A plan amount for one specific month, replacing the line's normal amount.
+model BudgetLineOverride {
+  id        String   @id @default(cuid())
+  lineId    String
+  month     DateTime @db.Date
+  amount    BigInt
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  line BudgetLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@unique([lineId, month])
+}
+
+/// Actual activity. Source records are never edited: classification, exclusion,
+/// notes and splits are layered on top. amount: + money in, − money out (minor units).
+model BudgetTransaction {
+  id            String    @id @default(cuid())
+  budgetId      String
+  date          DateTime  @db.Date
+  amount        BigInt
+  description   String
+  counterparty  String?
+  pending       Boolean   @default(false)
+  lineId        String?
+  excluded      Boolean   @default(false)
+  isTransfer    Boolean   @default(false)
+  oneTime       Boolean   @default(false)
+  note          String?
+  /// Split children point at their parent; a split parent stops counting itself.
+  splitParentId String?
+  source        String // manual | import | mercury | tillage | foundation
+  sourceAccount String?
+  externalId    String?
+  importBatchId String?
+  /// Matched invoice (Tillage) for receivables reconciliation.
+  invoiceId     String?
+  userEditedAt  DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  budget      Budget             @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  line        BudgetLine?        @relation(fields: [lineId], references: [id], onDelete: SetNull)
+  importBatch BudgetImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  invoice     BudgetInvoice?     @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@unique([budgetId, source, externalId])
+  @@index([budgetId, date])
+}
+
+/// A receivable from an invoicing source (Tillage) or entered by hand.
+model BudgetInvoice {
+  id           String    @id @default(cuid())
+  budgetId     String
+  source       String // tillage | manual
+  externalId   String?
+  number       String?
+  customer     String?
+  issuedOn     DateTime? @db.Date
+  dueOn        DateTime? @db.Date
+  total        BigInt
+  /// Paid according to the invoicing system (informational; cash counts from matched deposits).
+  reportedPaid BigInt    @default(0)
+  status       String // draft | sent | partial | paid | void | overdue
+  lineId       String?
+  /// The recurring schedule occurrence this invoice replaces (YYYY-MM), if any.
+  supersedes   String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  budget   Budget              @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  payments BudgetTransaction[]
+
+  @@unique([budgetId, source, externalId])
+}
+
+/// A saved copy of a budget's plan (activation, restore points, autosave checkpoints).
+model BudgetVersion {
+  id        String   @id @default(cuid())
+  budgetId  String
+  number    Int
+  reason    String // created | activated | checkpoint | before-restore | restored | proposal-applied | migrated
+  revision  Int
+  snapshot  Json
+  createdAt DateTime @default(now())
+
+  budget Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@unique([budgetId, number])
+}
+
+/// A Foresight (or history-based) proposal. Nothing is applied until the user accepts changes.
+model BudgetProposal {
+  id           String    @id @default(cuid())
+  budgetId     String
+  source       String // history | foresight
+  prompt       String?
+  status       String    @default("open") // open | applied | partial | rejected | cancelled
+  baseRevision Int
+  changes      Json
+  explanation  String?
+  createdAt    DateTime  @default(now())
+  decidedAt    DateTime?
+
+  budget Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@index([budgetId, createdAt])
+}
+
+/// A spreadsheet/CSV import. The original file is kept so a batch can be re-read or rolled back.
+model BudgetImportBatch {
+  id           String    @id @default(cuid())
+  budgetId     String
+  kind         String // workbook | csv
+  fileName     String
+  fileHash     String
+  size         Int
+  file         Bytes
+  status       String    @default("preview") // preview | committed | rolled_back
+  mapping      Json?
+  summary      Json?
+  createdAt    DateTime  @default(now())
+  committedAt  DateTime?
+  rolledBackAt DateTime?
+
+  budget       Budget              @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  transactions BudgetTransaction[]
+
+  @@index([budgetId, fileHash])
+}
+
+/// Something a person needs to decide: an ambiguous migrated field, an unclear import row, a probable match.
+model BudgetReviewItem {
+  id         String    @id @default(cuid())
+  budgetId   String
+  kind       String // migration | import | match
+  sourceRef  String
+  title      String
+  original   Json
+  proposed   Json
+  status     String    @default("open") // open | resolved | dismissed
+  resolution Json?
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  budget Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@unique([budgetId, sourceRef])
+}
+
+/// Free-form notes and goals on a budget.
+model BudgetNote {
+  id        String    @id @default(cuid())
+  budgetId  String
+  month     DateTime? @db.Date
+  body      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  budget Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+}
+
+/// An authorized provider connection (Mercury, Tillage). Credentials are encrypted.
+model StewardshipConnection {
+  id            String    @id @default(cuid())
+  userId        String
+  provider      String // mercury | tillage
+  label         String?
+  credentialEnc String?
+  status        String    @default("active") // active | error | disconnected
+  lastSyncAt    DateTime?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user        User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignments BudgetSourceAssignment[]
+
+  @@unique([userId, provider])
+}
+
+/// An account (Mercury) or team (Tillage) explicitly assigned to one budget. Nothing is included by default.
+model BudgetSourceAssignment {
+  id           String    @id @default(cuid())
+  budgetId     String
+  connectionId String
+  externalId   String
+  label        String
+  /// Earliest date to read; later syncs re-read a short overlap.
+  since        DateTime  @db.Date
+  lastSyncAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  budget     Budget                @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  connection StewardshipConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([budgetId, connectionId, externalId])
+}
+
+/// One Foundation → Stewardship migration run (dry run, apply or rollback) and its report.
+model StewardshipMigrationRun {
+  id         String    @id @default(cuid())
+  userId     String?
+  mode       String // dry-run | apply | rollback
+  status     String    @default("running") // running | ok | blocked | failed
+  report     Json?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+}
+
+/// Where each Foundation source record went. Stable source ids make re-runs idempotent.
+model StewardshipMigrationRecord {
+  id          String   @id @default(cuid())
+  userId      String
+  sourceTable String
+  sourceId    String
+  /// Hash of the source fields used; a change means the source was edited after backfill.
+  sourceHash  String
+  budgetId    String?
+  destTable   String?
+  destId      String?
+  disposition String // migrated | kept-in-place | review | skipped
+  reason      String?
+  runId       String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([sourceTable, sourceId])
+  @@index([userId])
 }

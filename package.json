@@ -14,6 +14,7 @@
     "db:studio": "npx prisma studio",
     "db:reset": "npx prisma migrate reset --force",
     "test": "vitest run",
+    "test:integration": "vitest run -c vitest.integration.config.ts",
     "dev:https": "next dev --experimental-https --hostname 127.0.0.1"
   },
   "prisma": {
