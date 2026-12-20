@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, Snowflake, TrendingDown } from "lucide-react";
 import { CompareChart, CompareLegend } from "@/components/charts/EconCharts";
+import { InfoTip } from "@/components/ui/InfoTip";
 import { FoundationPage, Notice, Section, Tile } from "@/components/foundation/FoundationPage";
 import { addMonths, simulatePayoff, type PayoffDebt, type PayoffResult } from "@/lib/foundation/calc";
 import { DEBT_TYPE_OPTIONS, fmtMoney, fmtMonth, labelOf } from "@/lib/foundation/labels";
@@ -287,6 +288,16 @@ function Planner(p: {
                   <span className="w-full pl-9 text-xs text-muted inline-flex items-center gap-1">
                     <ArrowDown className="w-3 h-3" />
                     then {fmtMoney(rolled)}/mo goes to {next.lender}
+                    <InfoTip label={`How ${fmtMoney(rolled)}/mo adds up`} ariaLabel={`How ${fmtMoney(rolled)} a month adds up`}>
+                      <Breakdown
+                        rows={[
+                          [`${next.lender}'s own payment`, next.freedPayment],
+                          ...r.plan.order.slice(0, i + 1).map((d): [string, number] => [`Freed from ${d.lender}`, d.freedPayment]),
+                          ...(extra > 0 ? [["Your extra each month", extra] as [string, number]] : []),
+                        ]}
+                        total={rolled}
+                      />
+                    </InfoTip>
                   </span>
                 )}
               </li>
@@ -301,6 +312,24 @@ function Planner(p: {
         </Notice>
       )}
     </>
+  );
+}
+
+/** The sum behind a rolled-over payment: the next debt's own payment, each paid-off debt's payment, and the extra. */
+function Breakdown({ rows, total }: { rows: [string, number][]; total: number }) {
+  return (
+    <span className="block">
+      {rows.map(([k, v]) => (
+        <span key={k} className="flex justify-between gap-3">
+          <span>{k}</span>
+          <span className="num text-foreground">{fmtMoney(v, 2)}</span>
+        </span>
+      ))}
+      <span className="mt-1 pt-1 border-t border-border flex justify-between gap-3 font-semibold text-foreground">
+        <span>Each month</span>
+        <span className="num">{fmtMoney(total, 2)}</span>
+      </span>
+    </span>
   );
 }
 

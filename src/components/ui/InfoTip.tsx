@@ -12,7 +12,7 @@ const MARGIN = 8;
  * Small "i" icon that explains a term. Opens on hover, keyboard focus or tap, and
  * renders in a portal so overflow-hidden panels can't clip it.
  */
-export function InfoTip({ label, children }: { label: string; children: React.ReactNode }) {
+export function InfoTip({ label, ariaLabel, children }: { label: string; ariaLabel?: string; children: React.ReactNode }) {
   const id = useId();
   const ref = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number; above: boolean } | null>(null);
@@ -46,7 +46,7 @@ export function InfoTip({ label, children }: { label: string; children: React.Re
       <button
         ref={ref}
         type="button"
-        aria-label={`What is ${label}?`}
+        aria-label={ariaLabel ?? `What is ${label}?`}
         aria-describedby={pos ? id : undefined}
         onMouseEnter={show}
         onMouseLeave={hide}
