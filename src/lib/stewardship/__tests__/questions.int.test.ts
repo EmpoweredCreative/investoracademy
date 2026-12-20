@@ -59,7 +59,7 @@ describe("splitQuestions", () => {
     const out = { items: [item("Electric", "p1"), item("Harbor Grill", "p2", "Food"), item("Other", "p2", "Other")], transfers: [], questions: [], explanation: "" };
     const r = activityToSpecs(out as never, { period: { months: 12 }, payees }, [], "2027-01");
     expect(r.specs.map((x) => (x as { name: string }).name)).toEqual(["Electric", "Other"]);
-    expect(r.explanation).toContain("comes out of Other");
+    expect(r.explanation).toContain("Everyday spending");
   });
 
   it("plans a twice-a-year bill paid from savings in the months it's really due", () => {
