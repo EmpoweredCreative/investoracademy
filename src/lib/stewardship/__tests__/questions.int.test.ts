@@ -49,4 +49,16 @@ describe("splitQuestions", () => {
     expect(questions.map((q) => q.payees.map((p) => p.label))).toEqual([["Riverbend CU"]]);
     expect([isAtm("CSN ATMS"), isAtm("ATM WITHDRAWAL"), isAtm("Atmosphere Coffee")]).toEqual([true, true, false]);
   });
+
+  it("doesn't give an occasional payee a monthly line of its own", () => {
+    const payees = [
+      { id: "p1", key: "out:lakeside power", label: "Lakeside Power", direction: "out" as const, count: 12, monthsSeen: 12, bankText: null },
+      { id: "p2", key: "out:harbor grill", label: "Harbor Grill", direction: "out" as const, count: 2, monthsSeen: 2, bankText: null },
+    ];
+    const item = (name: string, id: string, category = "Utilities") => ({ action: "add", line_id: null, group: "EXPENSE", category, name, amount: "50", schedule: "MONTHLY", due_day: null, payees: [{ id, percent: 100 }], reason: "" });
+    const out = { items: [item("Electric", "p1"), item("Harbor Grill", "p2", "Food"), item("Other", "p2", "Other")], transfers: [], questions: [], explanation: "" };
+    const r = activityToSpecs(out as never, { period: { months: 12 }, payees }, [], "2027-01");
+    expect(r.specs.map((x) => (x as { name: string }).name)).toEqual(["Electric", "Other"]);
+    expect(r.explanation).toContain("comes out of Other");
+  });
 });

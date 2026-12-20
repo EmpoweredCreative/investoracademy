@@ -276,7 +276,9 @@ const ACTIVITY_SYSTEM = `You set up a budget in Eloway from a summary of someone
 How a budget is organized: four groups (INCOME, EXPENSE, DEBT_SERVICE for loan and credit card payments, ALLOCATION for savings and investing). Inside a group, line items sit under categories. For a personal budget, use familiar categories such as Housing, Utilities, Food, Transportation, Insurance, Health, Subscriptions, Personal, Kids, Pets, Giving, Entertainment, Travel. For a business budget, use categories such as Payroll, Contractors, Software, Marketing, Rent, Taxes, Fees.
 
 The person needs to see every bill and every debt on its own line, so:
-- One line item per real-world bill, account or debt: "Rent", "Electric", "Netflix", "Northpeak card", "Summit auto loan". Never combine two lenders, cards, loans or bills into one line. Small, irregular payees of the same kind may share one line (e.g. "Restaurants" under Food).
+- One line item per real-world bill, account or debt: "Rent", "Electric", "Netflix", "Northpeak card", "Summit auto loan". Never combine two lenders, cards, loans or bills into one line.
+- The budget holds commitments and necessities, not every purchase. A line of its own goes only to (1) a bill or debt on a schedule: paid in most months (MONTHLY), or at a steady interval every 3 months (QUARTERLY) or once a year (ANNUAL); or (2) a necessity paid all the time, like groceries and gas. A payee seen now and then, in scattered months (eating out, shopping, cash, one-off services), isn't part of the plan: don't give it a line and don't ask about it. All of that occasional spending comes out of one "Other" line (EXPENSE, category Other) at its monthly average, with those payees on it.
+- Lines already in <lines> with an amount are the person's own (often entered by hand): keep them, put the matching payees on them (update with the same name and amount unless the activity clearly shows a different amount), and never add a second line for the same bill or debt.
 - Name lines for what they are, with the lender or company when it helps tell them apart: "Mortgage (Hearthstone Lending)", "HELOC (Riverbend CU)".
 - Home loans are housing costs: a mortgage, home equity loan or HELOC goes in EXPENSE under the Housing category, each on its own line, with rent, HOA and property tax.
 - Every other debt payment goes in DEBT_SERVICE, one line per lender or account, under a category for its kind: Credit cards, Auto loans, Student loans, Personal loans, or Loans when unknown.
@@ -285,7 +287,7 @@ The person needs to see every bill and every debt on its own line, so:
 - If a line in <lines> already lumps several bills or debts together (its payees are listed as already_filed_under it in <activity>), recommend the separate lines and remove the lumped line.
 - A payee whose payments cover several kinds of spending (a store or warehouse-club card, Amazon, a credit card payment) can be split: put it on each line with a percent, and keep one payee's percents at 100 or less. Follow <notes> when the person has said how a payee is used. If you can't tell, give your best guess and ask.
 - Amounts: for recurring items use the typical amount at its real schedule. For variable spending use the monthly average as a MONTHLY amount. Round to whole dollars unless it's a fixed bill.
-- Skip one-off purchases seen in only one month unless they're clearly yearly (insurance, registration, memberships): those become ANNUAL.
+- One-off purchases seen in only one month go to "Other", unless they're clearly yearly (insurance, registration, memberships): those become ANNUAL.
 - Transfers between the person's own accounts go in transfers, unless it's clearly saving, which is an ALLOCATION line.
 - Ask (questions) when the activity alone can't tell you something that changes the budget: which loan is the mortgage or the HELOC, what a card payment pays for, whether a transfer is savings. Ask one question per lender or account, never one question about several lenders: each debt can be something different. Only ask about payees that recur (count of 2 or more); leave one-time payments out. bank_text is the bank's own wording and often says what a payment is. ATM means a cash withdrawal: never ask about it, and don't add a line for occasional cash; only a regular, steady withdrawal gets a \"Cash\" line. Still put your best guess in items. Don't ask about anything <notes> already answers.
 - Never update or remove a locked line. Every payee id must come from <activity>; don't invent payees, amounts or history.
@@ -379,7 +381,7 @@ export async function foresightAnalyze(userId: string, budgetId: string) {
 /** Validate the model's recommendations against this budget and the payees it was shown. Exported for tests. */
 export function activityToSpecs(
   out: z.infer<typeof ActivitySchema>,
-  summary: { payees: { id: string; key: string; label: string; direction: "in" | "out"; count?: number; bankText?: string | null }[] },
+  summary: { period?: { months: number }; payees: { id: string; key: string; label: string; direction: "in" | "out"; count?: number; monthsSeen?: number; bankText?: string | null }[] },
   lines: { id: string; locked: boolean; group: string; name: string }[],
   startMonth: string
 ) {
@@ -389,6 +391,7 @@ export function activityToSpecs(
   const claimed = new Map<string, number>();
   const specs: ChangeSpec[] = [];
   let dropped = 0;
+  let occasional = 0;
   const take = (list: { id: string; percent: number }[]) => {
     const full: { key: string; label: string }[] = [];
     const parts: { key: string; label: string; percent: number }[] = [];
@@ -436,6 +439,12 @@ export function activityToSpecs(
       const rename = name.toLowerCase() !== line.name.toLowerCase() ? name : undefined;
       specs.push({ op: "set_amount", lineId: line.id, amount, startMonth, category, ...(rename ? { rename } : {}), assumption, ...take(it.payees) });
     } else {
+      // A monthly line for one payee that shows up only now and then isn't a bill; that spending belongs in "Other".
+      const only = it.payees.length === 1 ? byId.get(it.payees[0].id) : undefined;
+      if (it.schedule === "MONTHLY" && !/^other$/i.test(category) && only?.monthsSeen != null && summary.period && only.monthsSeen * 2 < summary.period.months && (only.count ?? 0) < 3) {
+        occasional++;
+        continue;
+      }
       specs.push({ op: "add_line", group: it.group, name, category, amount, schedule: it.schedule, dueDay, startMonth, assumption, ...take(it.payees) });
     }
     if (specs.length >= MAX_CHANGES - 1) break;
@@ -446,7 +455,9 @@ export function activityToSpecs(
   // Cash from an ATM isn't something to ask about either.
   const recurring = new Map([...byId].filter(([, p]) => (p.count ?? 2) > 1 && !isAtm(p.bankText ?? p.label)));
   const questions = splitQuestions(out.questions ?? [], recurring);
-  const explanation = dropped ? `${out.explanation}\n\n${dropped} recommendation${dropped === 1 ? " was" : "s were"} left out because ${dropped === 1 ? "it" : "they"} didn't fit this budget.` : out.explanation;
+  let explanation = out.explanation;
+  if (dropped) explanation += `\n\n${dropped} recommendation${dropped === 1 ? " was" : "s were"} left out because ${dropped === 1 ? "it" : "they"} didn't fit this budget.`;
+  if (occasional) explanation += `\n\n${occasional} occasional payee${occasional === 1 ? " wasn't" : "s weren't"} given a line of ${occasional === 1 ? "its" : "their"} own: spending that only happens now and then comes out of Other.`;
   return { explanation, specs, questions };
 }
 
@@ -484,10 +495,10 @@ export async function deleteActivityNote(userId: string, budgetId: string, noteI
   return { notes: await listPayeeNotes(budgetId) };
 }
 
-/** The most recent open activity proposal, and whether there's new unfiled activity since the last analysis. */
 /** Bank wording for a cash withdrawal ("PAYEE ATM", "ATM WITHDRAWAL"). */
 export const isAtm = (text: string) => /\bATMS?\b/i.test(text);
 
+/** The most recent open activity proposal, and whether there's new unfiled activity since the last analysis. */
 export async function activityState(userId: string, budgetId: string) {
   const budget = await ownedBudget(userId, budgetId);
   const [last, unfiled, total] = await Promise.all([
