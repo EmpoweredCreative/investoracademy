@@ -10,6 +10,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Sparkles, X } from "lucide-react";
 import type { ProposalDTO } from "@/lib/stewardship/proposals";
+import { formatMoney } from "@/lib/stewardship/money";
+import { formatDay } from "@/lib/stewardship/months";
 import { budgetAction, request } from "./api";
 import { useBudget } from "./BudgetContext";
 import { ProposalReview } from "./ProposalReview";
@@ -26,8 +28,17 @@ interface Note {
   label: string;
   note: string;
 }
+/** A recent payment shown beside a question, so you can tell which one it means. */
+interface QuestionTxn {
+  date: string;
+  amount: number;
+  description: string;
+  account: string | null;
+  payee: string;
+}
+type ActivityProposal = Omit<ProposalDTO, "questions"> & { questions: (ProposalDTO["questions"][number] & { transactions?: QuestionTxn[] })[] };
 interface State {
-  proposal: ProposalDTO | null;
+  proposal: ActivityProposal | null;
   lastAnalyzedAt: string | null;
   unfiled: number;
   transactions: number;
@@ -69,11 +80,10 @@ export function ActivityRecommendations() {
     setDone(null);
     try {
       if (opts.withConsent) setStatus(await request<Status>("/api/stewardship/foresight", { method: "POST", body: JSON.stringify({ activityConsent: true }) }));
-      const r: { proposal: ProposalDTO; notes?: Note[] } =
-        opts.answers || opts.context !== undefined
-          ? await budgetAction<{ proposal: ProposalDTO; notes: Note[] }>(budgetId, "activity.answer", { proposalId: state?.proposal?.id, answers: opts.answers, context: opts.context, reanalyze: true })
-          : await budgetAction<{ proposal: ProposalDTO }>(budgetId, "activity.analyze");
-      setState((s) => (s ? { ...s, proposal: r.proposal, lastAnalyzedAt: r.proposal.createdAt, newSince: 0, notes: r.notes ?? s.notes } : s));
+      if (opts.answers || opts.context !== undefined) await budgetAction(budgetId, "activity.answer", { proposalId: state?.proposal?.id, answers: opts.answers, context: opts.context, reanalyze: true });
+      else await budgetAction(budgetId, "activity.analyze");
+      // Reload rather than use the reply: the state carries each question's payments.
+      setState(await budgetAction<State>(budgetId, "activity.state"));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -151,7 +161,7 @@ export function ActivityRecommendations() {
 }
 
 /** Foresight's questions, each with likely answers and room for your own. */
-function Questions({ proposal, busy, onSubmit }: { proposal: ProposalDTO; busy: boolean; onSubmit: (answers: { questionId: string; answer: string }[]) => void }) {
+function Questions({ proposal, busy, onSubmit }: { proposal: ActivityProposal; busy: boolean; onSubmit: (answers: { questionId: string; answer: string }[]) => void }) {
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [other, setOther] = useState<Record<string, string>>({});
   const answers = proposal.questions.map((q) => ({ questionId: q.id, answer: picked[q.id] === "__other" ? (other[q.id] ?? "").trim() : (picked[q.id] ?? "") })).filter((a) => a.answer);
@@ -165,6 +175,16 @@ function Questions({ proposal, busy, onSubmit }: { proposal: ProposalDTO; busy: 
         <fieldset key={q.id} className="space-y-1 text-sm">
           <legend className="font-bold">{q.question}</legend>
           <p className="text-xs el-muted">About: {q.payees.map((p) => p.label).join(", ")}</p>
+          {q.transactions && q.transactions.length > 0 && (
+            <ul className="text-xs el-muted" aria-label="Recent payments">
+              {q.transactions.map((t, i) => (
+                <li key={i} className="tabular-nums">
+                  {formatDay(t.date, true)} · {formatMoney(Math.abs(t.amount))} {t.amount > 0 ? "in" : "out"} · {t.description}
+                  {t.account ? ` · ${t.account}` : ""}
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {q.options.map((o) => (
               <label key={o} className="flex items-center gap-1.5">

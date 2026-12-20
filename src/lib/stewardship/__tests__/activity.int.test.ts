@@ -46,7 +46,7 @@ async function seed(budgetId: string) {
   let n = 0;
   const tx = (date: string, amount: number, description: string, extra: Record<string, unknown> = {}) =>
     prisma.budgetTransaction.create({
-      data: { budgetId, source: "mercury", externalId: `t${++n}`, sourceAccount: "Checking ••0000", date: new Date(`${date}T00:00:00Z`), amount: BigInt(amount), description, ...extra },
+      data: { budgetId, source: "mercury", externalId: `t${++n}`, sourceAccount: "Checking ••7391", date: new Date(`${date}T00:00:00Z`), amount: BigInt(amount), description, ...extra },
     });
   for (const m of months) {
     await tx(`${m}-01`, -145000, "ACME PROPERTY MGMT #12345678");
@@ -103,7 +103,7 @@ describe("Recommendations from bank activity", () => {
     const sent = seen[0];
     expect(sent).toContain("NETFLIX");
     expect(sent).not.toContain("Checking");
-    expect(sent).not.toContain("0000");
+    expect(sent).not.toContain("7391"); // the account mask (random line ids may hold any digits)
     expect(sent).not.toContain("12345678");
     expect(sent).not.toContain("44219876");
     expect(sent).not.toContain("Their rent");

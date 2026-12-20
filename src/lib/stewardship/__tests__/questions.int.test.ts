@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { splitQuestions, storedQuestions } from "../proposals";
+import { activityToSpecs, isAtm } from "../foresight";
 
 const byId = new Map([
   ["p1", { key: "out:hearthstone lending", label: "Hearthstone Lending" }],
@@ -35,5 +36,17 @@ describe("splitQuestions", () => {
     expect(qs.map((q) => q.payees.length)).toEqual([2, 1, 1]);
     expect(qs[1]).toEqual({ id: "q2", question: "What is the Riverbend CU payment for?", options: ["Car loan", "Personal loan"], payees: [byId.get("p3")] });
     expect(storedQuestions(null)).toEqual([]);
+  });
+
+  it("doesn't ask about one-time payments or ATM cash", () => {
+    const payees = [
+      { id: "p1", key: "out:riverbend cu", label: "Riverbend CU", direction: "out" as const, count: 12, bankText: null },
+      { id: "p2", key: "out:northpeak card", label: "Northpeak Card", direction: "out" as const, count: 1, bankText: null },
+      { id: "p3", key: "out:cornerstone network", label: "Cornerstone Network", direction: "out" as const, count: 5, bankText: "CSN ATM" },
+    ];
+    const out = { items: [], transfers: [], explanation: "", questions: [{ question: "What are these for?", payees: ["p1", "p2", "p3"], options: ["Loan"] }] };
+    const { questions } = activityToSpecs(out as never, { payees }, [], "2027-01");
+    expect(questions.map((q) => q.payees.map((p) => p.label))).toEqual([["Riverbend CU"]]);
+    expect([isAtm("CSN ATMS"), isAtm("ATM WITHDRAWAL"), isAtm("Atmosphere Coffee")]).toEqual([true, true, false]);
   });
 });

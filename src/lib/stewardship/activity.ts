@@ -28,6 +28,8 @@ export interface PayeeSummary {
   lastSeen: string;
   /** Name of the line most of these are already filed under, if any. */
   filedUnder: string | null;
+  /** The bank's own wording when it says more than the payee name (e.g. "PAYEE ATM"), numbers removed. */
+  bankText: string | null;
 }
 
 export interface ActivitySummary {
@@ -121,6 +123,7 @@ export async function summarizeActivity(budgetId: string, today: string): Promis
     days: number[];
     last: string;
     filed: Map<string, number>;
+    texts: Map<string, number>;
   };
   const buckets = new Map<string, Bucket>();
   for (const r of usable) {
@@ -138,7 +141,10 @@ export async function summarizeActivity(budgetId: string, today: string): Promis
       days: [],
       last: date,
       filed: new Map(),
+      texts: new Map(),
     };
+    const text = payeeLabel({ description: r.description });
+    b.texts.set(text, (b.texts.get(text) ?? 0) + 1);
     b.amounts.push(Math.abs(amount));
     if (inPeriod(date)) b.periodTotal += Math.abs(amount);
     b.months.add(date.slice(0, 7));
@@ -158,6 +164,7 @@ export async function summarizeActivity(budgetId: string, today: string): Promis
     for (const d of b.days) dayCounts.set(d, (dayCounts.get(d) ?? 0) + 1);
     const [day, hits] = [...dayCounts.entries()].sort((x, y) => y[1] - x[1])[0];
     const filed = [...b.filed.entries()].sort((x, y) => y[1] - x[1])[0];
+    const text = [...b.texts.entries()].sort((x, y) => y[1] - x[1])[0][0];
     return {
       id: `p${i + 1}`,
       key: b.key,
@@ -170,6 +177,7 @@ export async function summarizeActivity(budgetId: string, today: string): Promis
       typicalDay: b.amounts.length >= 2 && hits / b.amounts.length >= 0.6 ? day : null,
       lastSeen: b.last,
       filedUnder: filed && filed[1] * 2 > b.amounts.length ? (filed[0] === SPLIT ? "split across several lines" : (lineName.get(filed[0]) ?? null)) : null,
+      bankText: text.toLowerCase() === b.label.toLowerCase() ? null : text,
     };
   });
   const sumPer = (dir: "in" | "out") => Math.round(extra.filter((b) => b.direction === dir).reduce((a, b) => a + b.periodTotal, 0) / period.length);
@@ -190,6 +198,31 @@ export async function summarizeActivity(budgetId: string, today: string): Promis
 
 /** The payee key a transaction is grouped and filed by: direction plus normalized payee. */
 export const keyOf = (t: { amount: bigint | number; description: string; counterparty?: string | null }) => `${Number(t.amount) > 0 ? "in" : "out"}:${payeeKey(t)}`;
+
+/** A transaction shown beside a question so the person can tell which payment it means. */
+export type PayeeTxn = { date: string; amount: number; description: string; account: string | null };
+
+/**
+ * The last year of transactions for these payees, newest first, for showing beside
+ * Foresight's questions. Split parts are left out (their original is counted), as are
+ * pending and excluded records. `count` is the year's total; `recent` the last few.
+ */
+export async function payeeTransactions(budgetId: string, keys: string[], today: string, keep = 3) {
+  const out = new Map<string, { count: number; recent: PayeeTxn[] }>(keys.map((k) => [k, { count: 0, recent: [] }]));
+  if (keys.length === 0) return out;
+  const rows = await prisma.budgetTransaction.findMany({
+    where: { budgetId, splitParentId: null, pending: false, excluded: false, date: { gte: new Date(`${addMonthsYm(today.slice(0, 7), -12)}-01T00:00:00Z`) } },
+    select: { date: true, amount: true, description: true, counterparty: true, sourceAccount: true },
+    orderBy: [{ date: "desc" }, { id: "desc" }],
+  });
+  for (const r of rows) {
+    const hit = out.get(keyOf(r));
+    if (!hit) continue;
+    hit.count++;
+    if (hit.recent.length < keep) hit.recent.push({ date: r.date.toISOString().slice(0, 10), amount: Number(r.amount), description: r.description.slice(0, 120), account: r.sourceAccount });
+  }
+  return out;
+}
 
 /** Parts of a payment for a split: a line and its share in percent (1–100). */
 export type Share = { lineId: string; percent: number };
