@@ -33,7 +33,7 @@ describe("navigation cutover", () => {
     const stewardship = SECTIONS[0];
     const hrefs = sectionTools(stewardship).map((t) => toolHref(stewardship, t, null));
     // Debt lives in budget lines now; its page stays reachable from links but not the menu.
-    expect(hrefs).toEqual(["/stewardship", "/stewardship/net-worth", "/stewardship/foresight", "/stewardship/debt-payoff", "/stewardship/statements"]);
+    expect(hrefs).toEqual(["/stewardship", "/stewardship/net-worth", "/stewardship/debt-payoff"]);
     expect(sectionTools(stewardship).map((t) => t.label)).not.toContain("Monthly Budget");
     expect(activeSection("/foundation/budget")?.key).toBe("stewardship");
   });

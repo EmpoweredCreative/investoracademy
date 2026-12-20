@@ -1,6 +1,5 @@
 import {
   Activity,
-  FileSpreadsheet,
   Scale,
   BookOpen,
   Briefcase,
@@ -77,28 +76,11 @@ export const STEWARDSHIP: Section = {
           description: "What you own minus what you owe, and how it changes month to month.",
           icon: Scale,
         },
-      ],
-    },
-    {
-      label: "Plan",
-      tools: [
-        {
-          slug: "foresight",
-          label: "Foresight",
-          description: "Talk through decisions with an AI advisor, using your own numbers.",
-          icon: Sparkles,
-        },
         {
           slug: "debt-payoff",
           label: "Debt Payoff",
           description: "See what snowballing your payments or paying a little extra would save you.",
           icon: Landmark,
-        },
-        {
-          slug: "statements",
-          label: "Statements",
-          description: "Your cash flow statement and balance sheet, ready to print or share.",
-          icon: FileSpreadsheet,
         },
       ],
     },
