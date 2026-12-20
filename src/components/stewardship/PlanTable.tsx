@@ -10,10 +10,12 @@ import Link from "next/link";
 import { Fragment, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Lock, Plus } from "lucide-react";
 import type { LineDTO } from "@/lib/stewardship/service";
+import type { DebtDTO } from "@/lib/stewardship/debts";
+import { DEBT_TYPE_OPTIONS, labelOf } from "@/lib/foundation/labels";
 import { GROUP_ORDER, lineMonth, monthlyEquivalent, nextDue, plannedFor, type LineGroup, type Schedule } from "@/lib/stewardship/plan";
 import { groupLabel, SCHEDULE_LABEL, type BudgetKind } from "@/lib/stewardship/defaults";
 import { formatMoney, type Minor } from "@/lib/stewardship/money";
-import { addMonthsYm, formatMonth, monthList, type Ym } from "@/lib/stewardship/months";
+import { addMonthsYm, formatDay, formatMonth, monthList, type Ym } from "@/lib/stewardship/months";
 import { useBudget } from "./BudgetContext";
 import { Dialog, Menu, MoneyInput, MonthPicker, Notice, TextCommit } from "./ui";
 
@@ -123,6 +125,7 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
               {line.userEdited && (line.suggested != null || line.sourceRef) && <span className="el-chip gold">Edited by you</span>}
               {!line.included && <span className="el-chip warn">Excluded from totals</span>}
               {line.included && line.fromSavings && <FromSavingsChip line={line} today={today} />}
+              {line.debtId && <DebtChip debt={data.debts.find((d) => d.id === line.debtId)} />}
               {line.amount == null && <span className="el-chip warn">Amount not set</span>}
               {line.schedule === "ONE_TIME" && <span className="el-chip">One time</span>}
               {line.effectiveTo && <span className="el-chip">Ends {formatMonth(line.effectiveTo, "short")}</span>}
@@ -456,7 +459,7 @@ function LineDetails({
   onUpdate: (patch: Record<string, unknown>, label: string) => void;
   showEvidence: boolean;
 }) {
-  const { run } = useBudget();
+  const { run, data } = useBudget();
   const listId = useId();
   const overrides = Object.entries(line.overrides ?? {}).sort();
   return (
@@ -512,11 +515,11 @@ function LineDetails({
           ))}
         </datalist>
       </label>
-      <div>
+      <div className="min-w-0">
         <span className="el-label">Starts</span>
         <MonthPicker compact label={`${line.name} starts`} value={line.effectiveFrom} onChange={(m) => m !== line.effectiveFrom && onUpdate({ effectiveFrom: m }, "start month")} />
       </div>
-      <div>
+      <div className="min-w-0">
         <span className="el-label">Ends (optional)</span>
         {line.effectiveTo ? (
           <div className="flex flex-wrap items-center gap-2">
@@ -540,6 +543,9 @@ function LineDetails({
           <span className="el-label">Expected collection date</span>
           <input className="el-input compact" type="date" defaultValue={line.expectedOn ?? ""} onBlur={(e) => (e.target.value || null) !== line.expectedOn && onUpdate({ expectedOn: e.target.value || null }, "expected date")} />
         </label>
+      )}
+      {(line.debtId || line.group === "DEBT_SERVICE" || (line.group === "EXPENSE" && data && data.debts.length > 0)) && data && (
+        <DebtLink line={line} debts={data.debts} onUpdate={onUpdate} />
       )}
       <label className="sm:col-span-2">
         <span className="el-label">Note</span>
@@ -780,4 +786,74 @@ function MoveDialog({ line, kind, onClose, onMove }: { line: LineDTO | null; kin
 function FromSavingsChip({ line, today }: { line: LineDTO; today: string }) {
   const next = nextDue(line, today);
   return <span className="el-chip" title="Listed with its schedule but kept out of monthly totals and the cash forecast.">Paid from savings{next ? ` · next ${formatMonth(next.slice(0, 7), "short")}` : ""}</span>;
+}
+
+/** Under a debt line's name: the balance and when it's paid off, from the Debt section. */
+function DebtChip({ debt }: { debt: DebtDTO | undefined }) {
+  if (!debt) return <span className="el-chip warn">Linked debt was removed</span>;
+  const bits = [`${formatMoney(debt.balance, { cents: false })} left`];
+  if (debt.apr != null) bits.push(`${debt.apr}%${debt.aprIsEstimate ? " est." : ""}`);
+  if (debt.payoffMonth) bits.push(`paid off ${formatMonth(debt.payoffMonth, "short")}`);
+  else if (debt.notPayingDown) bits.push("payment doesn't cover interest");
+  return (
+    <span className={`el-chip${debt.notPayingDown ? " warn" : ""}`} title={debt.syncedFrom ? `Balance from ${debt.syncedFrom}, ${formatDay(debt.balanceAsOf, true)}` : `Balance as of ${formatDay(debt.balanceAsOf, true)}`}>
+      {bits.join(" · ")}
+    </span>
+  );
+}
+
+/** Link a line to a debt from the Debt section, and see that debt's figures. */
+function DebtLink({ line, debts, onUpdate }: { line: LineDTO; debts: DebtDTO[]; onUpdate: (patch: Record<string, unknown>, label: string) => void }) {
+  const id = useId();
+  const debt = debts.find((d) => d.id === line.debtId);
+  const money = (m: number | null) => (m == null ? "—" : formatMoney(m, { cents: false }));
+  return (
+    <div className="sm:col-span-2 lg:col-span-4 space-y-2">
+      <div className="flex flex-wrap items-end gap-3">
+        <label>
+          <span className="el-label" id={id}>
+            Debt this pays
+          </span>
+          <select className="el-select compact" aria-labelledby={id} value={line.debtId ?? ""} onChange={(e) => onUpdate({ debtId: e.target.value || null }, e.target.value ? "link debt" : "unlink debt")}>
+            <option value="">Not linked</option>
+            {line.debtId && !debt && <option value={line.debtId}>A debt that was removed</option>}
+            {debts.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.lender} ({labelOf(DEBT_TYPE_OPTIONS, d.type as never)})
+              </option>
+            ))}
+          </select>
+        </label>
+        {debt && line.amount !== debt.payment && (
+          <button className="el-btn secondary small" onClick={() => onUpdate({ amount: debt.payment }, "use debt payment")}>
+            Use its payment ({formatMoney(debt.payment)})
+          </button>
+        )}
+        <Link className="el-link text-sm" href="/stewardship/debt">
+          {debts.length ? "Update in Debt" : "Add debts in Debt"}
+        </Link>
+      </div>
+      {debt && (
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <DebtFact label="Balance" value={money(debt.balance)} hint={debt.balanceEstimated ? `Estimated · verified ${formatDay(debt.balanceAsOf, true)}` : debt.syncedFrom ? `From ${debt.syncedFrom} · ${formatDay(debt.balanceAsOf, true)}` : `As of ${formatDay(debt.balanceAsOf, true)}`} />
+          <DebtFact label="APR" value={debt.apr == null ? "Not set" : `${debt.apr}%${debt.aprIsEstimate ? " (est.)" : ""}`} />
+          <DebtFact label="Payment" value={formatMoney(debt.payment)} hint={debt.lastPayment ? `Paid ${formatMoney(debt.lastPayment.amount)} on ${formatDay(debt.lastPayment.date, true)}` : undefined} />
+          <DebtFact label="Payoff date" value={debt.payoffMonth ? formatMonth(debt.payoffMonth, "short") : debt.notPayingDown ? "Never at this payment" : "—"} />
+          <DebtFact label="Interest / mo" value={money(debt.monthlyInterest)} />
+          <DebtFact label="Interest this year" value={money(debt.yearlyInterest)} />
+          <DebtFact label="Interest left" value={money(debt.remainingInterest)} />
+        </dl>
+      )}
+    </div>
+  );
+}
+
+function DebtFact({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="el-card" style={{ padding: "6px 8px" }}>
+      <dt className="el-muted">{label}</dt>
+      <dd className="font-bold tabular-nums">{value}</dd>
+      {hint && <dd className="el-muted">{hint}</dd>}
+    </div>
+  );
 }

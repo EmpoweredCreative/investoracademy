@@ -110,7 +110,7 @@ export function MonthPicker({
   const clamp = (m: Ym): Ym => (min && m < min ? min : max && m > max ? max : m);
   const cls = `el-select${compact ? " compact" : ""}`;
   return (
-    <div className="inline-flex items-center gap-2" role="group" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : label ?? "Month"}>
+    <div className="inline-flex flex-wrap max-w-full items-center gap-2" role="group" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : label ?? "Month"}>
       <select className={cls} style={{ width: "auto" }} aria-label="Month" value={mon} onChange={(e) => onChange(clamp(ym(year, Number(e.target.value))))}>
         {MONTH_NAMES.map((n, i) => (
           <option key={n} value={i + 1} disabled={(!!min && ym(year, i + 1) < min) || (!!max && ym(year, i + 1) > max)}>

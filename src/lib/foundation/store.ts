@@ -168,7 +168,7 @@ export interface DebtBankSync {
 }
 
 /** For debts linked to a bank account: where the balance comes from and the latest payment. */
-async function debtBankSync(userId: string): Promise<Map<string, DebtBankSync>> {
+export async function debtBankSync(userId: string): Promise<Map<string, DebtBankSync>> {
   const [links, payments] = await Promise.all([
     prisma.bankAccount.findMany({ where: { userId, debtId: { not: null } }, select: { debtId: true, institution: true, name: true } }),
     prisma.debtPayment.findMany({ where: { userId }, orderBy: { date: "desc" }, distinct: ["debtId"], select: { debtId: true, date: true, amount: true } }),

@@ -34,6 +34,8 @@ export const changeSpecSchema = z.discriminatedUnion("op", [
     intervalMonths: z.number().int().min(1).max(60).optional(),
     /** Paid from savings or another fund: kept out of monthly totals. */
     fromSavings: z.boolean().optional(),
+    /** The debt this line pays (checked against the owner's debts when applied). */
+    debtId: z.string().max(40).optional(),
     dueDay: z.number().int().min(1).max(31).optional(),
     startMonth: ymStr,
     assumption: z.string().max(400).optional(),
@@ -50,6 +52,7 @@ export const changeSpecSchema = z.discriminatedUnion("op", [
     /** New name, e.g. a starter "Housing" line that's really the mortgage. */
     rename: z.string().trim().min(1).max(80).optional(),
     fromSavings: z.boolean().optional(),
+    debtId: z.string().max(40).optional(),
     assumption: z.string().max(400).optional(),
     matchKeys,
     payees: payeeLabels,
@@ -329,6 +332,9 @@ export async function applyProposal(
   const changes = proposal.changes as unknown as EvaluatedChange[];
   const accepted = new Set(acceptedIds);
   const lines = await currentLines(budgetId);
+  // A debt deleted since the proposal was made is simply not linked.
+  const ownDebts = new Set((await prisma.debt.findMany({ where: { userId }, select: { id: true } })).map((d) => d.id));
+  const debtLink = (id: string | undefined) => (id && ownDebts.has(id) ? id : undefined);
   await snapshot(budgetId, "before-proposal");
   const { updateLine, createLine } = await import("./service");
   const { fileByPayee, fileByShares } = await import("./activity");
@@ -365,6 +371,7 @@ export async function applyProposal(
           schedule: spec.schedule,
           intervalMonths: spec.schedule === "CUSTOM" ? (spec.intervalMonths ?? null) : null,
           fromSavings: spec.fromSavings ?? false,
+          debtId: debtLink(spec.debtId) ?? null,
           dueDay: spec.dueDay ?? null,
           effectiveFrom: spec.startMonth,
           note: spec.assumption ?? null,
@@ -387,7 +394,8 @@ export async function applyProposal(
       const r = await updateLine(userId, budgetId, line.id, { amount }, startsLater ? { scope: "forward", month: spec.startMonth } : forward(spec.startMonth), revision);
       revision = r.revision;
       if (spec.op === "set_amount") {
-        const meta: { category?: string; name?: string; fromSavings?: boolean } = {};
+        const meta: { category?: string; name?: string; fromSavings?: boolean; debtId?: string } = {};
+        if (debtLink(spec.debtId) && spec.debtId !== line.debtId) meta.debtId = spec.debtId;
         if (spec.category && spec.category !== line.category) meta.category = spec.category;
         if (spec.fromSavings !== undefined && spec.fromSavings !== line.fromSavings) meta.fromSavings = spec.fromSavings;
         if (spec.rename && spec.rename !== line.name) meta.name = spec.rename;

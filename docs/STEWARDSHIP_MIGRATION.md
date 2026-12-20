@@ -25,6 +25,8 @@ All changes are new tables, new enums, and new columns that are nullable or have
 | `BudgetProposal.questions` | Foresight's questions with an activity proposal (one per lender or account). |
 | `BudgetPayeeNote` | The person's answers and notes about payees, sent with later analyses. |
 
+Debt lines reuse the existing `BudgetLine.debtId`: a linked line shows the Debt section's balance (synced by SimpleFIN when the account is linked there), rate, payment, last payment, interest and payoff date, computed by the same analysis as the Debt page. Only the budget owner's own debts can be linked.
+
 ### Applying it
 
 The project uses `prisma db push` (there is no migrations folder). Because every change is additive, a push adds tables and columns without touching existing data.
@@ -89,7 +91,7 @@ Disconnecting erases the stored key and every budget assignment for that provide
 
 With consent, a Foresight request sends the budget type, the current month, and each line's id, name, group, amount, schedule, effective months and lock flag. It never sends transactions, account numbers, balances or personal details. The model has no tools: it can only return a structured change list. That list is validated against the budget (unknown or other-budget line ids are dropped, locked lines are blocked), evaluated by the deterministic calculation layer, and stored as a proposal. Nothing changes until the person accepts specific changes. If the budget changes in the meantime, the proposal is marked stale and must be recalculated.
 
-Recommendations from bank activity need their own consent. They send the lines as above plus a summary per payee for the last 12 months: a short id (`p1`…; the real payee key stays on the server), the payee name and the bank's wording with runs of 4+ digits removed, direction, count, months seen, typical and average amounts, usual day, last date, and the line it's filed under. They also send the person's own notes and answers. Never individual transactions, account names or numbers, or balances. Questions only cover payees seen more than once, never ATM withdrawals, one lender or account per question.
+Recommendations from bank activity need their own consent. They send the lines as above plus a summary per payee for the last 12 months: a short id (`p1`…; the real payee key stays on the server), the payee name and the bank's wording with runs of 4+ digits removed, direction, count, months seen, typical and average amounts, usual day, last date, and the line it's filed under. They also send the person's own notes and answers, and for each open debt in the Debt section its lender, kind, monthly payment and the bank it syncs from, under a short id (`d1`…). Debt balances are not sent. A line Foresight recommends for a debt is linked to it (`BudgetLine.debtId`) only if that debt is still the person's own when the recommendation is applied. Never individual transactions, account names or numbers, or balances. Questions only cover payees seen more than once, never ATM withdrawals, one lender or account per question.
 
 ## 5. Tests
 

@@ -62,7 +62,7 @@ export async function foresightStatus(userId: string) {
     allowance: configured ? await getAllowance(userId) : null,
     sends: "Budget type, the month, and each line's name, group, amount and schedule. Never transactions, account numbers or balances.",
     activitySends:
-      "Your budget's lines, plus a summary of your bank activity by payee: the payee's name (with card and reference numbers removed), money in or out, how many times and in how many months it appeared, the typical amount and day, and the monthly average, plus any notes and answers you've given Foresight about your payees. Never individual transactions, account names or numbers, or balances.",
+      "Your budget's lines, plus a summary of your bank activity by payee: the payee's name (with card and reference numbers removed), money in or out, how many times and in how many months it appeared, the typical amount and day, and the monthly average, plus any notes and answers you've given Foresight about your payees, and for each debt in your Debt section its lender, kind and monthly payment. Never individual transactions, account names or numbers, or balances.",
   };
 }
 
@@ -247,6 +247,7 @@ export const ActivitySchema = z.object({
         every_months: z.number().int().nullable().describe("EVERY_N_MONTHS only: 6 for twice a year, 24 for every two years"),
         from_savings: z.boolean().describe("Paid from savings or another fund, not the monthly budget: bills that come every 6 months or less often"),
         due_day: z.number().int().nullable().describe("Day of month it usually lands, when the payee summary shows a consistent day"),
+        debt: z.string().nullable().describe("The id from <debts> (d1, d2, …) of the debt this line pays, or null"),
         payees: z
           .array(
             z.object({
@@ -283,6 +284,7 @@ The person needs to see every bill and every debt on its own line, so:
 - Lines already in <lines> with an amount are the person's own (often entered by hand): keep them, put the matching payees on them (update with the same name and amount unless the activity clearly shows a different amount), and never add a second line for the same bill or debt.
 - Name lines for what they are, with the lender or company when it helps tell them apart: "Mortgage (Hearthstone Lending)", "HELOC (Riverbend CU)".
 - Home loans are housing costs: a mortgage, home equity loan or HELOC goes in EXPENSE under the Housing category, each on its own line, with rent, HOA and property tax.
+- <debts> lists the person's debts from their Debt section (lender, kind, monthly payment, and the bank it syncs from): treat them as facts. Give each debt one line, set debt to its id, and name the line after the debt and its kind, e.g. "Mortgage (Hearthstone Lending)", "Summit auto loan". A debt's payments may show in <activity> under the lender or the bank's name; a payee whose typical amount is close to a debt's payment is very likely that debt. Use the debt's payment as the amount unless the activity clearly shows a different one. Never ask what a payment is for when it matches a debt. A line in <lines> that already has a debt is that debt's line: update it rather than adding another.
 - Every other debt payment goes in DEBT_SERVICE, one line per lender or account, under a category for its kind: Credit cards, Auto loans, Student loans, Personal loans, or Loans when unknown.
 - One lender can appear under two payee names (e.g. "Riverbend CU" and "RIVERBEND LN 1234"): list both ids on one line when they're the same account. Clearly different typical amounts suggest two different loans: keep them apart, or ask.
 - Starter lines in <lines> with no amount and a category-like name ("Housing", "Debt payments", "Groceries") are placeholders. Don't fill them with several bills. Add specific lines instead; the app replaces an untouched starter automatically when the first specific line is added to its category. To turn a starter into one specific item, use update with the new name.
@@ -319,6 +321,9 @@ export async function foresightAnalyze(userId: string, budgetId: string) {
   if (summary.payees.length === 0) throw new StewardshipError("There's no bank activity in this budget to analyze yet. Connect an account and sync first.", 400, "NO_ACTIVITY");
 
   const [data, notes] = await Promise.all([loadBudget(userId, budgetId), listPayeeNotes(budgetId)]);
+  // Debts from the Debt section: lender, kind and payment only (no balances), under short ids.
+  const debtRef = new Map(data.debts.map((d, i) => [d.id, `d${i + 1}`]));
+  const debts = data.debts.map((d) => ({ id: debtRef.get(d.id), lender: d.lender, kind: d.type, payment: dollars(d.payment), ...(d.syncedFrom ? { bank: d.syncedFrom } : {}) }));
   const lines = data.lines.map((l) => ({
     id: l.id,
     group: l.group,
@@ -327,6 +332,7 @@ export async function foresightAnalyze(userId: string, budgetId: string) {
     amount: l.amount == null ? null : dollars(l.amount),
     schedule: l.schedule,
     locked: l.locked,
+    ...(l.debtId && debtRef.has(l.debtId) ? { debt: debtRef.get(l.debtId) } : {}),
   }));
   const activity = summary.payees.map((p) => ({
     id: p.id,
@@ -360,7 +366,7 @@ export async function foresightAnalyze(userId: string, budgetId: string) {
       messages: [
         {
           role: "user",
-          content: `<budget kind="${budget.kind}" current_month="${month}" period="${summary.period.from} to ${summary.period.to} (${summary.period.months} months)">\n<lines>\n${JSON.stringify(lines)}\n</lines>\n<activity>\n${JSON.stringify(activity)}${rest}\n</activity>\n</budget>\n<notes>\n${JSON.stringify(noteRows)}\n</notes>\n\nRecommend the line items for this budget.`,
+          content: `<budget kind="${budget.kind}" current_month="${month}" period="${summary.period.from} to ${summary.period.to} (${summary.period.months} months)">\n<lines>\n${JSON.stringify(lines)}\n</lines>\n<activity>\n${JSON.stringify(activity)}${rest}\n</activity>\n<debts>\n${JSON.stringify(debts)}\n</debts>\n</budget>\n<notes>\n${JSON.stringify(noteRows)}\n</notes>\n\nRecommend the line items for this budget.`,
         },
       ],
     });
@@ -379,7 +385,7 @@ export async function foresightAnalyze(userId: string, budgetId: string) {
 
   // A fresh analysis replaces an open one.
   await prisma.budgetProposal.updateMany({ where: { budgetId, source: "activity", status: "open" }, data: { status: "cancelled", decidedAt: new Date() } });
-  return createProposal(userId, budgetId, { source: "activity", prompt: "Recommendations from bank activity", ...activityToSpecs(out, summary, data.lines, budget.status === "ACTIVE" ? month : ymOf(budget.startMonth)) });
+  return createProposal(userId, budgetId, { source: "activity", prompt: "Recommendations from bank activity", ...activityToSpecs(out, summary, data.lines, budget.status === "ACTIVE" ? month : ymOf(budget.startMonth), [...debtRef].map(([id, ref]) => ({ id, ref }))) });
 }
 
 /** Validate the model's recommendations against this budget and the payees it was shown. Exported for tests. */
@@ -387,8 +393,11 @@ export function activityToSpecs(
   out: z.infer<typeof ActivitySchema>,
   summary: { period?: { months: number }; payees: { id: string; key: string; label: string; direction: "in" | "out"; count?: number; monthsSeen?: number; bankText?: string | null; lastSeen?: string }[] },
   lines: { id: string; locked: boolean; group: string; name: string }[],
-  startMonth: string
+  startMonth: string,
+  debts: { id: string; ref: string }[] = []
 ) {
+  const debtByRef = new Map(debts.map((d) => [d.ref, d.id]));
+  const debtOf = (ref: string | null | undefined) => (ref ? debtByRef.get(ref) : undefined);
   const byId = new Map(summary.payees.map((p) => [p.id, p]));
   const lineIds = new Map(lines.map((l) => [l.id, l]));
   // How much of each payee is already claimed (percent); a payee can't go past 100.
@@ -441,7 +450,7 @@ export function activityToSpecs(
         continue;
       }
       const rename = name.toLowerCase() !== line.name.toLowerCase() ? name : undefined;
-      specs.push({ op: "set_amount", lineId: line.id, amount, startMonth, category, ...(rename ? { rename } : {}), ...(it.from_savings ? { fromSavings: true } : {}), assumption, ...take(it.payees) });
+      specs.push({ op: "set_amount", lineId: line.id, amount, startMonth, category, ...(rename ? { rename } : {}), ...(it.from_savings ? { fromSavings: true } : {}), ...(debtOf(it.debt) ? { debtId: debtOf(it.debt) } : {}), assumption, ...take(it.payees) });
     } else {
       // A monthly line for one payee that shows up only now and then isn't a bill; that spending belongs in Everyday spending.
       const only = it.payees.length === 1 ? byId.get(it.payees[0].id) : undefined;
@@ -465,7 +474,7 @@ export function activityToSpecs(
         while (start < startMonth) start = addMonthsYm(start as Ym, months);
       }
       const due = dueDay ?? (months && last ? Number(last.slice(8, 10)) : undefined);
-      specs.push({ op: "add_line", group: it.group, name, category, amount, schedule, ...(every ? { intervalMonths: every } : {}), ...(it.from_savings ? { fromSavings: true } : {}), dueDay: due, startMonth: start, assumption, ...take(it.payees) });
+      specs.push({ op: "add_line", group: it.group, name, category, amount, schedule, ...(every ? { intervalMonths: every } : {}), ...(it.from_savings ? { fromSavings: true } : {}), ...(debtOf(it.debt) ? { debtId: debtOf(it.debt) } : {}), dueDay: due, startMonth: start, assumption, ...take(it.payees) });
     }
     if (specs.length >= MAX_CHANGES - 1) break;
   }

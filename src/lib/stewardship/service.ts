@@ -324,6 +324,8 @@ export async function loadBudget(userId: string, budgetId: string, opts: { from?
     openReviewItems: reviewCount,
     /** Bank balances from assigned accounts; the cash forecast starts here when present. */
     bankBalances: banks.map((x) => ({ label: x.label, balance: Number(x.balance), asOf: x.balanceAt?.toISOString() ?? null })),
+    /** The owner's open debts from the Debt section, for lines that pay them (linked by debtId). */
+    debts: await (await import("./debts")).listDebts(userId, today),
   };
 }
 export type LoadedBudget = Awaited<ReturnType<typeof loadBudget>>;
@@ -452,6 +454,8 @@ export const lineInputSchema = z.object({
   note: z.string().max(2000).nullable().optional(),
   included: z.boolean().optional(),
   fromSavings: z.boolean().optional(),
+  /** The debt (from the Debt section) this line pays. Must be one of the owner's debts. */
+  debtId: z.string().max(40).nullable().optional(),
   locked: z.boolean().optional(),
   sortOrder: z.number().int().optional(),
 });
@@ -460,6 +464,7 @@ export async function createLine(userId: string, budgetId: string, input: z.inpu
   const budget = await ownedBudget(userId, budgetId);
   checkRevision(budget.revision, expectedRevision);
   const p = lineInputSchema.parse(input);
+  if (p.debtId) await (await import("./debts")).assertOwnDebt(userId, p.debtId);
   if (p.category) {
     // "utilities" joins an existing "Utilities" category instead of starting a second one.
     const same = await prisma.budgetLine.findFirst({ where: { budgetId, group: p.group, deletedAt: null, category: { equals: p.category, mode: "insensitive" } }, select: { category: true } });
@@ -507,6 +512,7 @@ export async function createLine(userId: string, budgetId: string, input: z.inpu
       note: p.note ?? null,
       included: p.included ?? true,
       fromSavings: p.fromSavings ?? false,
+      debtId: p.debtId ?? null,
       locked: p.locked ?? false,
       userEdited: true,
       sortOrder: p.sortOrder ?? (max._max.sortOrder ?? -1) + 1,
@@ -645,6 +651,10 @@ export async function updateLine(
   if (p.note !== undefined) data.note = p.note;
   if (p.included !== undefined) data.included = p.included;
   if (p.fromSavings !== undefined) data.fromSavings = p.fromSavings;
+  if (p.debtId !== undefined) {
+    if (p.debtId) await (await import("./debts")).assertOwnDebt(userId, p.debtId);
+    data.debtId = p.debtId;
+  }
   if (p.locked !== undefined) data.locked = p.locked;
   if (p.sortOrder !== undefined) data.sortOrder = p.sortOrder;
   // Locking/unlocking or reordering isn't an edit of the plan's values.
