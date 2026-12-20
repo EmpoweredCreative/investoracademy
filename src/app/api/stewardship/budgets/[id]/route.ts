@@ -12,6 +12,9 @@ import * as proposals from "@/lib/stewardship/proposals";
 import {
   foresightPropose,
   suggestFromHistory,
+  foresightAnalyze,
+  activityState,
+  maybeAnalyzeAfterSync,
 } from "@/lib/stewardship/foresight";
 import {
   commitImport,
@@ -28,6 +31,8 @@ import {
 } from "@/lib/stewardship/connections";
 
 export const dynamic = "force-dynamic";
+// Analyzing bank activity with Foresight can take up to a minute or two.
+export const maxDuration = 180;
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -124,6 +129,15 @@ async function run(
       );
     case "line.undelete":
       return svc.undeleteLine(userId, id, str.parse(b.lineId));
+    case "category.rename":
+      return svc.renameCategory(
+        userId,
+        id,
+        z.string().parse(b.group),
+        z.string().max(60).parse(b.from ?? ""),
+        z.string().parse(b.to),
+        rev.parse(b.revision),
+      );
     case "line.merge":
       return svc.mergeLines(
         userId,
@@ -217,6 +231,13 @@ async function run(
           z.string().parse(b.prompt),
         ),
       };
+    // Recommendations from bank activity. Needs its own permission; nothing applies here.
+    case "activity.state":
+      return activityState(userId, id);
+    case "activity.analyze":
+      return b.auto
+        ? maybeAnalyzeAfterSync(userId, id)
+        : { ran: true, proposal: await foresightAnalyze(userId, id) };
     case "proposal.history":
       return suggestFromHistory(userId, id, {
         from: ym.parse(b.from),
@@ -252,7 +273,7 @@ async function run(
         userId,
         id,
         str.parse(b.proposalId),
-        z.array(str).max(40).parse(b.acceptedIds),
+        z.array(str).max(proposals.MAX_CHANGES).parse(b.acceptedIds),
         z
           .record(
             z.string(),

@@ -242,6 +242,14 @@
   background: var(--el-tint);
   font-weight: 700;
 }
+/* A category inside a group: a quieter heading with subtotals; its items sit indented below. */
+.el-table tr.cat-row td {
+  border-top: 1px solid var(--el-line);
+  background: color-mix(in srgb, var(--el-tint) 40%, transparent);
+}
+.el-table tr.cat-row .el-input {
+  font-weight: 700;
+}
 .el-tabs {
   display: flex;
   gap: 2px;

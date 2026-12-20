@@ -9,7 +9,7 @@ import { useSearchParams } from "next/navigation";
 import type { TxnDTO } from "@/lib/stewardship/service";
 import { formatMoney, parseMinor, sum, minorToInput } from "@/lib/stewardship/money";
 import { formatDay, formatMonth } from "@/lib/stewardship/months";
-import { groupLabel, type BudgetKind } from "@/lib/stewardship/defaults";
+import { groupLabel, lineLabel, sortForPicker, type BudgetKind } from "@/lib/stewardship/defaults";
 import { GROUP_ORDER } from "@/lib/stewardship/plan";
 import { suggestMatches } from "@/lib/stewardship/receivables";
 import { useBudget } from "@/components/stewardship/BudgetContext";
@@ -62,9 +62,9 @@ export default function TransactionsPage() {
           <select className="el-select compact" value={lineFilter} onChange={(e) => setLineFilter(e.target.value)}>
             <option value="">All</option>
             <option value="none">Not assigned</option>
-            {data.lines.map((l) => (
+            {sortForPicker(data.lines).map((l) => (
               <option key={l.id} value={l.id}>
-                {l.name}
+                {lineLabel(l)}
               </option>
             ))}
           </select>
@@ -150,11 +150,10 @@ export default function TransactionsPage() {
                         <option value="">Not assigned</option>
                         {GROUP_ORDER.map((g) => (
                           <optgroup key={g} label={groupLabel(g, kind)}>
-                            {data.lines
-                              .filter((l) => l.group === g)
+                            {sortForPicker(data.lines.filter((l) => l.group === g))
                               .map((l) => (
                                 <option key={l.id} value={l.id}>
-                                  {l.name}
+                                  {lineLabel(l)}
                                 </option>
                               ))}
                           </optgroup>
@@ -195,9 +194,9 @@ export default function TransactionsPage() {
           </table>
         </div>
       )}
-      <SplitDialog txn={split} onClose={() => setSplit(null)} lines={data.lines.map((l) => ({ id: l.id, name: l.name }))} />
+      <SplitDialog txn={split} onClose={() => setSplit(null)} lines={sortForPicker(data.lines).map((l) => ({ id: l.id, name: l.name }))} />
       <NoteDialog txn={note} onClose={() => setNote(null)} />
-      <AddDialog open={adding} onClose={() => setAdding(false)} lines={data.lines.map((l) => ({ id: l.id, name: l.name, group: l.group }))} today={data.today} />
+      <AddDialog open={adding} onClose={() => setAdding(false)} lines={sortForPicker(data.lines).map((l) => ({ id: l.id, name: l.name, group: l.group }))} today={data.today} />
     </div>
   );
 }
@@ -248,9 +247,9 @@ function SplitDialog({ txn, onClose, lines }: { txn: TxnDTO | null; onClose: () 
             <input className="el-input compact el-amount" style={{ width: 130 }} aria-label={`Part ${i + 1} amount`} value={p.amount} onChange={(e) => setParts((ps) => ps.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
             <select className="el-select compact" aria-label={`Part ${i + 1} budget item`} value={p.lineId} onChange={(e) => setParts((ps) => ps.map((x, j) => (j === i ? { ...x, lineId: e.target.value } : x)))}>
               <option value="">Not assigned</option>
-              {lines.map((l) => (
+              {sortForPicker(lines).map((l) => (
                 <option key={l.id} value={l.id}>
-                  {l.name}
+                  {lineLabel(l)}
                 </option>
               ))}
             </select>
@@ -370,9 +369,9 @@ function AddDialog({ open, onClose, lines, today }: { open: boolean; onClose: ()
           <span className="el-label">Budget item</span>
           <select className="el-select" value={lineId} onChange={(e) => setLineId(e.target.value)}>
             <option value="">Not assigned</option>
-            {lines.map((l) => (
+            {sortForPicker(lines).map((l) => (
               <option key={l.id} value={l.id}>
-                {l.name}
+                {lineLabel(l)}
               </option>
             ))}
           </select>

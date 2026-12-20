@@ -69,3 +69,14 @@ export const SCHEDULE_LABEL: Record<Schedule, string> = {
   ONE_TIME: "One time",
   CUSTOM: "Every N months",
 };
+
+/** "Housing › Rent" when a line sits under a category with a different name, else just the name. */
+export function lineLabel(l: { name: string; category?: string | null }) {
+  const c = l.category?.trim();
+  return c && c.toLowerCase() !== l.name.toLowerCase() ? `${c} › ${l.name}` : l.name;
+}
+
+/** Lines sorted for pickers: by category, then name. */
+export function sortForPicker<T extends { name: string; category?: string | null }>(lines: T[]): T[] {
+  return [...lines].sort((a, b) => lineLabel(a).localeCompare(lineLabel(b)));
+}

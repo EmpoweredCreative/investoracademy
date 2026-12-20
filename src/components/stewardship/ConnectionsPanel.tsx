@@ -5,6 +5,7 @@
  * status and last sync. Accounts and teams are assigned to a budget one by one: a
  * connection never adds every account automatically.
  */
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { ProviderId, ProviderInfo, ProviderSource } from "@/lib/stewardship/providers";
 import { formatMoney } from "@/lib/stewardship/money";
@@ -32,6 +33,7 @@ export function ConnectionsPanel({ only }: { only?: ProviderId[] }) {
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<string | null>(null);
+  const [recsReady, setRecsReady] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -56,17 +58,24 @@ export function ConnectionsPanel({ only }: { only?: ProviderId[] }) {
     setSyncing(true);
     setSyncResult(null);
     try {
-      const r = await budgetAction<{ added: number; updated: number; removed: number; invoices: number; unreadableInvoices: number; errors: string[] }>(budgetId, "sync");
-      setSyncResult(
-        [
-          `${r.added} new, ${r.updated} updated${r.removed ? `, ${r.removed} cancelled records removed` : ""}${r.invoices ? `, ${r.invoices} invoices` : ""}.`,
-          r.unreadableInvoices ? `${r.unreadableInvoices} invoice totals couldn't be read and aren't counted.` : "",
-          ...r.errors,
-        ]
-          .filter(Boolean)
-          .join(" ")
-      );
+      const r = await budgetAction<{ added: number; updated: number; removed: number; filed: number; invoices: number; unreadableInvoices: number; errors: string[] }>(budgetId, "sync");
+      const summary = [
+        `${r.added} new, ${r.updated} updated${r.removed ? `, ${r.removed} cancelled records removed` : ""}${r.invoices ? `, ${r.invoices} invoices` : ""}.`,
+        r.filed ? `${r.filed} filed under the same lines as earlier ones from those payees.` : "",
+        r.unreadableInvoices ? `${r.unreadableInvoices} invoice totals couldn't be read and aren't counted.` : "",
+        ...r.errors,
+      ];
+      setSyncResult(summary.filter(Boolean).join(" "));
       await Promise.all([load(), reload()]);
+      // With permission, Foresight prepares recommendations from meaningful new activity.
+      if (r.added > 0) {
+        setSyncResult([...summary, "Foresight is reading the new activity…"].filter(Boolean).join(" "));
+        const a = await budgetAction<{ ran: boolean; proposal?: { changes: unknown[] } }>(budgetId, "activity.analyze", { auto: true }).catch(() => null);
+        setSyncResult(
+          [...summary, a?.ran && a.proposal ? `Foresight prepared ${a.proposal.changes.length} recommendations. Review them in Review & Customize.` : ""].filter(Boolean).join(" ")
+        );
+        if (a?.ran) setRecsReady(true);
+      }
     } catch (e) {
       setSyncResult((e as Error).message);
     } finally {
@@ -85,7 +94,19 @@ export function ConnectionsPanel({ only }: { only?: ProviderId[] }) {
           <button className="el-btn secondary" disabled={syncing} onClick={() => void sync()}>
             {syncing ? "Syncing…" : "Sync now"}
           </button>
-          {syncResult && <span className="text-sm">{syncResult}</span>}
+          {syncResult && (
+            <span className="text-sm" role="status">
+              {syncResult}
+              {recsReady && (
+                <>
+                  {" "}
+                  <Link className="el-link" href="/stewardship/review">
+                    Review recommendations
+                  </Link>
+                </>
+              )}
+            </span>
+          )}
         </div>
       )}
       {list.map((p) => (

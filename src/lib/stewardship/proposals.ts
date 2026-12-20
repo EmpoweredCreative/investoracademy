@@ -14,6 +14,10 @@ import { lineDTO, ownedBudget, snapshot, StewardshipError, type LineDTO } from "
 
 const ymStr = z.string().regex(/^\d{4}-\d{2}$/);
 const schedule = z.enum(["WEEKLY", "BIWEEKLY", "SEMIMONTHLY", "MONTHLY", "QUARTERLY", "ANNUAL", "ONE_TIME", "CUSTOM"]);
+/** Payee keys (computed on the server, never taken from the model) whose transactions this change files. */
+const matchKeys = z.array(z.string().max(80)).max(40).optional();
+/** Shown with a change so the person can see which payees it came from. */
+const payeeLabels = z.array(z.string().max(60)).max(40).optional();
 
 /** What a proposal may ask for. Validated before anything is stored or shown. */
 export const changeSpecSchema = z.discriminatedUnion("op", [
@@ -21,17 +25,24 @@ export const changeSpecSchema = z.discriminatedUnion("op", [
     op: z.literal("add_line"),
     group: z.enum(["INCOME", "EXPENSE", "DEBT_SERVICE", "ALLOCATION"]),
     name: z.string().trim().min(1).max(80),
+    category: z.string().trim().min(1).max(60).optional(),
     amount: z.number().int(),
     schedule: schedule.default("MONTHLY"),
+    dueDay: z.number().int().min(1).max(31).optional(),
     startMonth: ymStr,
     assumption: z.string().max(400).optional(),
+    matchKeys,
+    payees: payeeLabels,
   }),
   z.object({
     op: z.literal("set_amount"),
     lineId: z.string(),
     amount: z.number().int(),
     startMonth: ymStr,
+    category: z.string().trim().min(1).max(60).optional(),
     assumption: z.string().max(400).optional(),
+    matchKeys,
+    payees: payeeLabels,
   }),
   z.object({
     op: z.literal("adjust_percent"),
@@ -51,6 +62,12 @@ export const changeSpecSchema = z.discriminatedUnion("op", [
     startMonth: ymStr,
     assumption: z.string().max(400).optional(),
   }),
+  z.object({
+    op: z.literal("mark_transfer"),
+    matchKeys: z.array(z.string().max(80)).min(1).max(40),
+    payees: payeeLabels,
+    assumption: z.string().max(400).optional(),
+  }),
 ]);
 export type ChangeSpec = z.infer<typeof changeSpecSchema>;
 
@@ -59,6 +76,8 @@ export interface EvaluatedChange {
   spec: ChangeSpec;
   label: string;
   lineName: string;
+  /** The category a new or changed line sits under, for grouping the review list. */
+  category?: string | null;
   before: Minor | null;
   after: Minor | null;
   beforeSchedule?: Schedule;
@@ -73,6 +92,8 @@ export interface EvaluatedChange {
   status?: "accepted" | "rejected";
 }
 
+export const MAX_CHANGES = 80;
+
 const sign = (group: LineGroup) => (group === "INCOME" ? 1 : -1);
 
 /** Evaluate specs against the current lines: before/after, monthly impact, warnings. */
@@ -80,6 +101,23 @@ export function evaluateChanges(specs: ChangeSpec[], lines: LineDTO[]): Evaluate
   return specs.map((spec, i) => {
     const id = `c${i + 1}`;
     const assumption = spec.assumption ?? null;
+    if (spec.op === "mark_transfer") {
+      const who = spec.payees?.length ? spec.payees.join(", ") : "these payees";
+      return {
+        id,
+        spec,
+        label: `Treat ${who} as transfers, not spending or income`,
+        lineName: who,
+        category: null,
+        before: null,
+        after: null,
+        startMonth: null,
+        monthlyCashImpact: 0,
+        assumption,
+        warnings: [],
+        blocked: null,
+      };
+    }
     if (spec.op === "add_line") {
       const monthly = monthlyEquivalent({ amount: spec.amount, schedule: spec.schedule, intervalMonths: null }) ?? 0;
       const warnings: string[] = [];
@@ -89,8 +127,9 @@ export function evaluateChanges(specs: ChangeSpec[], lines: LineDTO[]): Evaluate
       return {
         id,
         spec,
-        label: `Add "${spec.name}"`,
+        label: spec.category && spec.category.toLowerCase() !== spec.name.toLowerCase() ? `Add "${spec.name}" under ${spec.category}` : `Add "${spec.name}"`,
         lineName: spec.name,
+        category: spec.category ?? null,
         before: null,
         after: spec.amount,
         afterSchedule: spec.schedule,
@@ -119,7 +158,7 @@ export function evaluateChanges(specs: ChangeSpec[], lines: LineDTO[]): Evaluate
     }
     const blocked = line.locked ? "This line is locked. Unlock it to let Foresight change it." : null;
     const beforeMonthly = monthlyEquivalent(line) ?? 0;
-    const base = { id, spec, lineName: line.name, assumption, blocked, beforeSchedule: line.schedule };
+    const base = { id, spec, lineName: line.name, category: ("category" in spec && spec.category) || line.category, assumption, blocked, beforeSchedule: line.schedule };
     switch (spec.op) {
       case "set_amount": {
         const after = spec.amount;
@@ -183,10 +222,10 @@ async function currentLines(budgetId: string) {
 export async function createProposal(
   userId: string,
   budgetId: string,
-  input: { source: "history" | "foresight"; prompt?: string; explanation?: string; specs: unknown[] }
+  input: { source: "history" | "foresight" | "activity"; prompt?: string; explanation?: string; specs: unknown[] }
 ) {
   const budget = await ownedBudget(userId, budgetId);
-  const specs = z.array(changeSpecSchema).max(40).parse(input.specs);
+  const specs = z.array(changeSpecSchema).max(MAX_CHANGES).parse(input.specs);
   const lines = await currentLines(budgetId);
   const changes = evaluateChanges(specs, lines);
   const row = await prisma.budgetProposal.create({
@@ -268,7 +307,9 @@ export async function applyProposal(
   const lines = await currentLines(budgetId);
   await snapshot(budgetId, "before-proposal");
   const { updateLine, createLine } = await import("./service");
+  const { fileByPayee } = await import("./activity");
   let revision = budget.revision;
+  let filed = 0;
   const results: EvaluatedChange[] = [];
 
   for (const c of changes) {
@@ -278,14 +319,29 @@ export async function applyProposal(
     }
     const edit = edits[c.id] ?? {};
     const spec = { ...c.spec, ...(edit.amount != null && "amount" in c.spec ? { amount: edit.amount } : {}), ...(edit.startMonth && "startMonth" in c.spec ? { startMonth: edit.startMonth } : {}) } as ChangeSpec;
+    if (spec.op === "mark_transfer") {
+      filed += await fileByPayee(budgetId, spec.matchKeys, { isTransfer: true });
+      results.push({ ...c, spec, status: "accepted" });
+      continue;
+    }
     if (spec.op === "add_line") {
       const r = await createLine(
         userId,
         budgetId,
-        { group: spec.group, name: spec.name, amount: spec.amount, schedule: spec.schedule, effectiveFrom: spec.startMonth, note: spec.assumption ?? null },
+        {
+          group: spec.group,
+          name: spec.name,
+          category: spec.category ?? null,
+          amount: spec.amount,
+          schedule: spec.schedule,
+          dueDay: spec.dueDay ?? null,
+          effectiveFrom: spec.startMonth,
+          note: spec.assumption ?? null,
+        },
         revision
       );
       revision = r.revision;
+      if (spec.matchKeys?.length) filed += await fileByPayee(budgetId, spec.matchKeys, { lineId: r.line.id });
       results.push({ ...c, spec, status: "accepted" });
       continue;
     }
@@ -298,6 +354,10 @@ export async function applyProposal(
       const startsLater = spec.startMonth > line.effectiveFrom;
       const r = await updateLine(userId, budgetId, line.id, { amount }, startsLater ? { scope: "forward", month: spec.startMonth } : forward(spec.startMonth), revision);
       revision = r.revision;
+      if (spec.op === "set_amount" && spec.category && spec.category !== line.category) {
+        revision = (await updateLine(userId, budgetId, line.id, { category: spec.category }, {}, revision)).revision;
+      }
+      if (spec.op === "set_amount" && spec.matchKeys?.length) filed += await fileByPayee(budgetId, spec.matchKeys, { lineId: line.id });
     } else if (spec.op === "mark_one_time") {
       const r = await updateLine(userId, budgetId, line.id, { schedule: "ONE_TIME" }, {}, revision);
       revision = r.revision;
@@ -326,7 +386,7 @@ export async function applyProposal(
     },
   });
   if (anyAccepted) await snapshot(budgetId, "proposal-applied");
-  return { proposal: proposalDTO(row, revision), revision };
+  return { proposal: proposalDTO(row, revision), revision, filed };
 }
 
 /**

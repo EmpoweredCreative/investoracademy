@@ -7,15 +7,15 @@
  * ask which months they apply to so earlier months and actuals stay as they were.
  */
 import Link from "next/link";
-import { Fragment, useMemo, useRef, useState } from "react";
+import { Fragment, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Lock, Plus } from "lucide-react";
 import type { LineDTO } from "@/lib/stewardship/service";
-import { GROUP_ORDER, lineMonth, plannedFor, type LineGroup, type Schedule } from "@/lib/stewardship/plan";
+import { GROUP_ORDER, lineMonth, monthlyEquivalent, plannedFor, type LineGroup, type Schedule } from "@/lib/stewardship/plan";
 import { groupLabel, SCHEDULE_LABEL, type BudgetKind } from "@/lib/stewardship/defaults";
 import { formatMoney, type Minor } from "@/lib/stewardship/money";
 import { addMonthsYm, formatMonth, monthList, type Ym } from "@/lib/stewardship/months";
 import { useBudget } from "./BudgetContext";
-import { Dialog, Menu, MoneyInput, Notice, TextCommit } from "./ui";
+import { Dialog, Menu, MoneyInput, MonthPicker, Notice, TextCommit } from "./ui";
 
 type Mode = "review" | "month";
 type Scope = { scope: "all" | "month" | "months" | "forward"; month?: Ym; months?: Ym[] };
@@ -30,6 +30,8 @@ const ADD_LABEL: Record<LineGroup, string> = {
 export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
   const { data, run } = useBudget();
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [addingTo, setAddingTo] = useState<string | null>(null);
   const [scopeAsk, setScopeAsk] = useState<{ line: LineDTO; patch: Record<string, unknown>; label: string } | null>(null);
   const [why, setWhy] = useState<LineDTO | null>(null);
   const [merge, setMerge] = useState<LineDTO | null>(null);
@@ -44,7 +46,12 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
   const kind = (budget?.kind ?? "PERSONAL") as BudgetKind;
   const today = data?.today ?? month + "-01";
 
-  const ordered = useMemo(() => GROUP_ORDER.flatMap((g) => lines.filter((l) => l.group === g)), [lines]);
+  const groups = useMemo(() => GROUP_ORDER.map((g) => ({ group: g, cats: categorize(lines.filter((l) => l.group === g)) })), [lines]);
+  // Keyboard order follows what's on screen: groups, then categories, skipping collapsed ones.
+  const ordered = useMemo(
+    () => groups.flatMap(({ group, cats }) => cats.flatMap((c) => (c.flat || !collapsed[`${group}:${c.key}`] ? c.rows : []))),
+    [groups, collapsed]
+  );
   if (!data || !budget) return null;
 
   const focusNext = (id: string, dir: 1 | -1) => {
@@ -78,8 +85,201 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
     else update(line, { amount: v }, `${line.name} amount`);
   };
 
-  const groups = GROUP_ORDER.map((g) => ({ group: g, rows: lines.filter((l) => l.group === g) }));
+  const renameCategory = (group: LineGroup, from: string, to: string) => {
+    void run("category.rename", { group, from, to }, { revision: true, undo: { label: `rename ${from}`, run: () => run("category.rename", { group, from: to, to: from }, { revision: true, noReload: true, throws: true }) } });
+  };
+
   const colCount = mode === "review" ? (showEvidence ? 7 : 4) : 7;
+  const fmt = (v: Minor | null) => formatMoney(v, { currency: budget.currency });
+
+  const renderLine = (line: LineDTO, siblings: LineDTO[], group: LineGroup, nested: boolean, catKey: string, catName: string | null) => {
+    const lm = lineMonth(line, month, txns, today);
+    const planned = plannedFor(line, month);
+    const diff = line.suggested != null && line.amount != null ? line.amount - line.suggested : null;
+    const overridden = line.overrides?.[month] !== undefined;
+    const isOpen = !!open[line.id];
+    // A category shown as a single row (e.g. "Groceries") can still take line items.
+    const itemCategory = catName ?? line.name;
+    const addKey = nested ? null : `${group}:${catKey || line.id}`;
+    return (
+      <Fragment key={line.id}>
+        <tr style={line.included ? undefined : { opacity: 0.6 }}>
+          <td>
+            <button className="el-btn ghost small" style={{ padding: 4 }} aria-expanded={isOpen} aria-label={`${isOpen ? "Hide" : "Show"} details for ${line.name}`} onClick={() => setOpen((o) => ({ ...o, [line.id]: !isOpen }))}>
+              {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            </button>
+          </td>
+          <td style={{ minWidth: 170, paddingLeft: nested ? 28 : undefined }}>
+            <div className="flex items-center gap-1.5">
+              <TextCommit value={line.name} label={`Name of ${line.name}${catName ? ` in ${catName}` : ""}`} onCommit={(v) => update(line, { name: v }, "rename")} />
+              {line.locked && (
+                <span className="el-chip" title="Locked: Foresight and imports won't change it">
+                  <Lock size={11} aria-hidden />
+                  <span className="el-sr">Locked</span>
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1 mt-1">
+              {line.userEdited && (line.suggested != null || line.sourceRef) && <span className="el-chip gold">Edited by you</span>}
+              {!line.included && <span className="el-chip warn">Excluded from totals</span>}
+              {line.amount == null && <span className="el-chip warn">Amount not set</span>}
+              {line.schedule === "ONE_TIME" && <span className="el-chip">One time</span>}
+              {line.effectiveTo && <span className="el-chip">Ends {formatMonth(line.effectiveTo, "short")}</span>}
+              {mode === "month" && overridden && <span className="el-chip orange">Changed for this month</span>}
+              {line.note && <span className="el-chip" title={line.note}>Note</span>}
+            </div>
+          </td>
+          {mode === "review" ? (
+            <>
+              <td className="hidden md:table-cell">
+                <select className="el-select compact" aria-label={`How often ${line.name} happens`} value={line.schedule} onChange={(e) => update(line, { schedule: e.target.value }, "schedule")}>
+                  {Object.entries(SCHEDULE_LABEL).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </td>
+              {showEvidence && <td className="num hidden md:table-cell el-amount el-muted">{fmt(line.historicalAvg)}</td>}
+              {showEvidence && <td className="num hidden md:table-cell el-amount el-muted">{fmt(line.suggested)}</td>}
+              <td className="num">
+                <MoneyInput
+                  value={line.amount}
+                  label={`Your budget for ${line.name}${line.schedule !== "MONTHLY" ? ` (${SCHEDULE_LABEL[line.schedule as Schedule].toLowerCase()})` : ""}`}
+                  onCommit={(v) => setAmount(line, v)}
+                  inputRef={(el) => (el ? amountRefs.current.set(line.id, el) : amountRefs.current.delete(line.id))}
+                  onKeyNav={(d) => focusNext(line.id, d)}
+                />
+              </td>
+              {showEvidence && (
+                <td className="num hidden md:table-cell">
+                  {diff == null ? <span className="el-muted">—</span> : diff === 0 ? <span className="el-muted el-amount">Same</span> : <span className="el-amount">{formatMoney(diff, { currency: budget.currency, sign: true })}</span>}
+                </td>
+              )}
+            </>
+          ) : (
+            <>
+              <td className="num">
+                <MoneyInput
+                  value={planned}
+                  label={`Planned for ${line.name} in ${formatMonth(month)}`}
+                  onCommit={(v) => setAmount(line, v)}
+                  inputRef={(el) => (el ? amountRefs.current.set(line.id, el) : amountRefs.current.delete(line.id))}
+                  onKeyNav={(d) => focusNext(line.id, d)}
+                />
+              </td>
+              <td className="num">
+                <Link className="el-link el-amount" href={`/stewardship/transactions?line=${line.id}&month=${month}`} aria-label={`${formatMoney(lm.actual)} actual for ${line.name}: see transactions`}>
+                  {fmt(lm.actual)}
+                </Link>
+              </td>
+              <td className="num hidden sm:table-cell">
+                <Remaining value={lm.remaining} income={group === "INCOME"} />
+              </td>
+              <td className="num hidden md:table-cell el-amount">
+                {fmt(lm.forecast)}
+                {lm.forecastIsEstimate && <span className="el-muted text-xs"> est.</span>}
+              </td>
+              <td className="hidden lg:table-cell text-xs el-muted">{lm.upcoming[0] ? new Date(lm.upcoming[0] + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</td>
+            </>
+          )}
+          <td>
+            <Menu
+              label={`Actions for ${line.name}`}
+              items={[
+                { label: `Add a line item under ${itemCategory}`, hidden: !addKey, onSelect: () => setAddingTo(addKey) },
+                { label: "Why was this suggested?", hidden: !line.suggestionReason, onSelect: () => setWhy(line) },
+                { label: "Restore suggestion", hidden: line.suggested == null || line.amount === line.suggested, onSelect: () => update(line, { restoreSuggestion: true }, "restore suggestion") },
+                { label: "Mark as one-time", hidden: line.schedule === "ONE_TIME", onSelect: () => update(line, { schedule: "ONE_TIME" }, "mark one-time") },
+                { label: line.included ? "Exclude from totals" : "Include in totals", onSelect: () => update(line, { included: !line.included }, line.included ? "exclude" : "include") },
+                { label: line.locked ? "Unlock (allow AI changes)" : "Lock against AI", onSelect: () => update(line, { locked: !line.locked }, line.locked ? "unlock" : "lock") },
+                { label: line.note ? "Edit note" : "Add note", onSelect: () => setOpen((o) => ({ ...o, [line.id]: true })) },
+                { label: "Merge into…", onSelect: () => setMerge(line) },
+                { label: "Move to…", onSelect: () => setMove(line) },
+                { label: "Move up", hidden: siblings.length < 2 || siblings[0]?.id === line.id, onSelect: () => swap(line, siblings, -1) },
+                { label: "Move down", hidden: siblings.length < 2 || siblings[siblings.length - 1]?.id === line.id, onSelect: () => swap(line, siblings, 1) },
+                {
+                  label: mode === "month" && active ? `Stop from ${formatMonth(month, "short")}` : "Delete",
+                  danger: true,
+                  onSelect: () =>
+                    void run("line.delete", { lineId: line.id, fromMonth: mode === "month" && active ? month : undefined }, {
+                      revision: true,
+                      undo: mode === "month" && active ? undefined : { label: `delete ${line.name}`, run: () => run("line.undelete", { lineId: line.id }, { noReload: true, throws: true }) },
+                    }),
+                },
+              ]}
+            />
+          </td>
+        </tr>
+        {isOpen && (
+          <tr>
+            <td />
+            <td colSpan={colCount}>
+              <LineDetails line={line} mode={mode} categories={categoryNames(lines, group)} onUpdate={(patch, label) => update(line, patch, label)} showEvidence={showEvidence} />
+            </td>
+          </tr>
+        )}
+        {addKey && addingTo === addKey && (
+          <tr>
+            <td />
+            <td colSpan={colCount} style={{ paddingLeft: 28 }}>
+              <AddLine group={group} label={`Add a line item under ${itemCategory}`} fixedCategory={itemCategory} convert={catName ? undefined : line} startOpen onDone={() => setAddingTo(null)} effectiveFrom={mode === "month" ? month : undefined} />
+            </td>
+          </tr>
+        )}
+      </Fragment>
+    );
+  };
+
+  /** A category heading with subtotals for the items under it. */
+  const renderCategoryHeader = (group: LineGroup, cat: Category, isCollapsed: boolean) => {
+    const rows = cat.rows.filter((l) => l.included);
+    const sum = (f: (l: LineDTO) => Minor | null) => rows.reduce((a, l) => a + (f(l) ?? 0), 0);
+    const months = rows.map((l) => lineMonth(l, month, txns, today));
+    const remaining = months.some((m) => m.remaining != null) ? months.reduce((a, m) => a + (m.remaining ?? 0), 0) : null;
+    return (
+      <tr className="cat-row">
+        <td>
+          <button className="el-btn ghost small" style={{ padding: 4 }} aria-expanded={!isCollapsed} aria-label={`${isCollapsed ? "Show" : "Hide"} items in ${cat.name}`} onClick={() => setCollapsed((c) => ({ ...c, [`${group}:${cat.key}`]: !isCollapsed }))}>
+            {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+          </button>
+        </td>
+        <td>
+          <div className="flex items-center gap-2">
+            <TextCommit value={cat.name!} label={`Category name: ${cat.name}`} maxLength={60} className="font-bold" onCommit={(v) => renameCategory(group, cat.name!, v)} />
+            <span className="text-xs el-muted whitespace-nowrap">
+              {cat.rows.length} item{cat.rows.length === 1 ? "" : "s"}
+            </span>
+          </div>
+        </td>
+        {mode === "review" ? (
+          <>
+            <td className="hidden md:table-cell" />
+            {showEvidence && <td className="num hidden md:table-cell el-amount el-muted">{fmt(sum((l) => l.historicalAvg))}</td>}
+            {showEvidence && <td className="num hidden md:table-cell el-amount el-muted">{fmt(sum((l) => l.suggested))}</td>}
+            <td className="num el-amount font-bold" title="Monthly equivalent of the items below">
+              {fmt(sum((l) => monthlyEquivalent(l)))}
+              <span className="el-muted text-xs font-normal">/mo</span>
+            </td>
+            {showEvidence && <td className="hidden md:table-cell" />}
+          </>
+        ) : (
+          <>
+            <td className="num el-amount font-bold">{fmt(sum((l) => plannedFor(l, month)))}</td>
+            <td className="num el-amount font-bold">{fmt(months.reduce((a, m) => a + m.actual, 0))}</td>
+            <td className="num hidden sm:table-cell font-bold">
+              <Remaining value={remaining} income={group === "INCOME"} />
+            </td>
+            <td className="num hidden md:table-cell el-amount font-bold">{fmt(months.reduce((a, m) => a + (m.forecast ?? 0), 0))}</td>
+            <td className="hidden lg:table-cell" />
+          </>
+        )}
+        <td>
+          <Menu label={`Actions for category ${cat.name}`} items={[{ label: `Add a line item to ${cat.name}`, onSelect: () => setAddingTo(`${group}:${cat.key}`) }]} />
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <div className="el-card" style={{ padding: 0 }}>
@@ -118,139 +318,33 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
             </tr>
           </thead>
           <tbody>
-            {groups.map(({ group, rows }) => (
+            {groups.map(({ group, cats }) => (
               <Fragment key={group}>
                 <tr className="group-row">
                   <td colSpan={colCount + 1}>{groupLabel(group, kind)}</td>
                 </tr>
-                {rows.map((line) => {
-                  const lm = lineMonth(line, month, txns, today);
-                  const planned = plannedFor(line, month);
-                  const diff = line.suggested != null && line.amount != null ? line.amount - line.suggested : null;
-                  const overridden = line.overrides?.[month] !== undefined;
-                  const isOpen = !!open[line.id];
+                {cats.map((cat) => {
+                  const ck = `${group}:${cat.key}`;
+                  const isCollapsed = !cat.flat && !!collapsed[ck];
                   return (
-                    <Fragment key={line.id}>
-                      <tr style={line.included ? undefined : { opacity: 0.6 }}>
-                        <td>
-                          <button className="el-btn ghost small" style={{ padding: 4 }} aria-expanded={isOpen} aria-label={`${isOpen ? "Hide" : "Show"} details for ${line.name}`} onClick={() => setOpen((o) => ({ ...o, [line.id]: !isOpen }))}>
-                            {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                          </button>
-                        </td>
-                        <td style={{ minWidth: 170 }}>
-                          <div className="flex items-center gap-1.5">
-                            <TextCommit value={line.name} label={`Name of ${line.name}`} onCommit={(v) => update(line, { name: v }, "rename")} />
-                            {line.locked && (
-                              <span className="el-chip" title="Locked: Foresight and imports won't change it">
-                                <Lock size={11} aria-hidden />
-                                <span className="el-sr">Locked</span>
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {line.userEdited && (line.suggested != null || line.sourceRef) && <span className="el-chip gold">Edited by you</span>}
-                            {!line.included && <span className="el-chip warn">Excluded from totals</span>}
-                            {line.amount == null && <span className="el-chip warn">Amount not set</span>}
-                            {line.schedule === "ONE_TIME" && <span className="el-chip">One time</span>}
-                            {line.effectiveTo && <span className="el-chip">Ends {formatMonth(line.effectiveTo, "short")}</span>}
-                            {mode === "month" && overridden && <span className="el-chip orange">Changed for this month</span>}
-                            {line.note && <span className="el-chip" title={line.note}>Note</span>}
-                          </div>
-                        </td>
-                        {mode === "review" ? (
-                          <>
-                            <td className="hidden md:table-cell">
-                              <select className="el-select compact" aria-label={`How often ${line.name} happens`} value={line.schedule} onChange={(e) => update(line, { schedule: e.target.value }, "schedule")}>
-                                {Object.entries(SCHEDULE_LABEL).map(([k, v]) => (
-                                  <option key={k} value={k}>
-                                    {v}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-                            {showEvidence && (
-                              <td className="num hidden md:table-cell el-amount el-muted">{formatMoney(line.historicalAvg, { currency: budget.currency })}</td>
-                            )}
-                            {showEvidence && <td className="num hidden md:table-cell el-amount el-muted">{formatMoney(line.suggested, { currency: budget.currency })}</td>}
-                            <td className="num">
-                              <MoneyInput
-                                value={line.amount}
-                                label={`Your budget for ${line.name}${line.schedule !== "MONTHLY" ? ` (${SCHEDULE_LABEL[line.schedule as Schedule].toLowerCase()})` : ""}`}
-                                onCommit={(v) => setAmount(line, v)}
-                                inputRef={(el) => (el ? amountRefs.current.set(line.id, el) : amountRefs.current.delete(line.id))}
-                                onKeyNav={(d) => focusNext(line.id, d)}
-                              />
-                            </td>
-                            {showEvidence && (
-                              <td className="num hidden md:table-cell">
-                                {diff == null ? <span className="el-muted">—</span> : diff === 0 ? <span className="el-muted el-amount">Same</span> : <span className="el-amount">{formatMoney(diff, { currency: budget.currency, sign: true })}</span>}
-                              </td>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <td className="num">
-                              <MoneyInput
-                                value={planned}
-                                label={`Planned for ${line.name} in ${formatMonth(month)}`}
-                                onCommit={(v) => setAmount(line, v)}
-                                inputRef={(el) => (el ? amountRefs.current.set(line.id, el) : amountRefs.current.delete(line.id))}
-                                onKeyNav={(d) => focusNext(line.id, d)}
-                              />
-                            </td>
-                            <td className="num">
-                              <Link className="el-link el-amount" href={`/stewardship/transactions?line=${line.id}&month=${month}`} aria-label={`${formatMoney(lm.actual)} actual for ${line.name}: see transactions`}>
-                                {formatMoney(lm.actual, { currency: budget.currency })}
-                              </Link>
-                            </td>
-                            <td className="num hidden sm:table-cell">
-                              {lm.remaining == null ? (
-                                <span className="el-muted">—</span>
-                              ) : group === "INCOME" ? (
-                                <span className="el-amount">{lm.remaining > 0 ? `${formatMoney(lm.remaining)} expected` : lm.remaining < 0 ? `${formatMoney(-lm.remaining)} above plan` : "received"}</span>
-                              ) : (
-                                <span className={`el-amount ${lm.remaining < 0 ? "el-loss" : ""}`}>{lm.remaining < 0 ? `${formatMoney(-lm.remaining)} over` : `${formatMoney(lm.remaining)} left`}</span>
-                              )}
-                            </td>
-                            <td className="num hidden md:table-cell el-amount">
-                              {formatMoney(lm.forecast, { currency: budget.currency })}
-                              {lm.forecastIsEstimate && <span className="el-muted text-xs"> est.</span>}
-                            </td>
-                            <td className="hidden lg:table-cell text-xs el-muted">{lm.upcoming[0] ? new Date(lm.upcoming[0] + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</td>
-                          </>
-                        )}
-                        <td>
-                          <Menu
-                            label={`Actions for ${line.name}`}
-                            items={[
-                              { label: "Why was this suggested?", hidden: !line.suggestionReason, onSelect: () => setWhy(line) },
-                              { label: "Restore suggestion", hidden: line.suggested == null || line.amount === line.suggested, onSelect: () => update(line, { restoreSuggestion: true }, "restore suggestion") },
-                              { label: "Mark as one-time", hidden: line.schedule === "ONE_TIME", onSelect: () => update(line, { schedule: "ONE_TIME" }, "mark one-time") },
-                              { label: line.included ? "Exclude from totals" : "Include in totals", onSelect: () => update(line, { included: !line.included }, line.included ? "exclude" : "include") },
-                              { label: line.locked ? "Unlock (allow AI changes)" : "Lock against AI", onSelect: () => update(line, { locked: !line.locked }, line.locked ? "unlock" : "lock") },
-                              { label: line.note ? "Edit note" : "Add note", onSelect: () => setOpen((o) => ({ ...o, [line.id]: true })) },
-                              { label: "Merge into…", onSelect: () => setMerge(line) },
-                              { label: "Move to…", onSelect: () => setMove(line) },
-                              { label: "Move up", hidden: rows[0]?.id === line.id, onSelect: () => reorder(line, rows, -1) },
-                              { label: "Move down", hidden: rows[rows.length - 1]?.id === line.id, onSelect: () => reorder(line, rows, 1) },
-                              {
-                                label: mode === "month" && active ? `Stop from ${formatMonth(month, "short")}` : "Delete",
-                                danger: true,
-                                onSelect: () =>
-                                  void run("line.delete", { lineId: line.id, fromMonth: mode === "month" && active ? month : undefined }, {
-                                    revision: true,
-                                    undo: mode === "month" && active ? undefined : { label: `delete ${line.name}`, run: () => run("line.undelete", { lineId: line.id }, { noReload: true, throws: true }) },
-                                  }),
-                              },
-                            ]}
-                          />
-                        </td>
-                      </tr>
-                      {isOpen && (
+                    <Fragment key={ck}>
+                      {!cat.flat && renderCategoryHeader(group, cat, isCollapsed)}
+                      {!isCollapsed && cat.rows.map((line) => renderLine(line, cat.rows, group, !cat.flat, cat.key, cat.name))}
+                      {!cat.flat && !isCollapsed && addingTo === ck && (
                         <tr>
                           <td />
-                          <td colSpan={colCount}>
-                            <LineDetails line={line} mode={mode} onUpdate={(patch, label) => update(line, patch, label)} showEvidence={showEvidence} />
+                          <td colSpan={colCount} style={{ paddingLeft: 28 }}>
+                            <AddLine group={group} label={`Add a line item to ${cat.name}`} fixedCategory={cat.name!} startOpen onDone={() => setAddingTo(null)} effectiveFrom={mode === "month" ? month : undefined} />
+                          </td>
+                        </tr>
+                      )}
+                      {!cat.flat && !isCollapsed && addingTo !== ck && (
+                        <tr>
+                          <td />
+                          <td colSpan={colCount} style={{ paddingLeft: 28 }}>
+                            <button className="el-btn ghost small" onClick={() => setAddingTo(ck)}>
+                              <Plus size={14} aria-hidden /> Add item to {cat.name}
+                            </button>
                           </td>
                         </tr>
                       )}
@@ -260,7 +354,7 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
                 <tr>
                   <td />
                   <td colSpan={colCount}>
-                    <AddLine group={group} label={ADD_LABEL[group]} effectiveFrom={mode === "month" ? month : undefined} />
+                    <AddLine group={group} label={ADD_LABEL[group]} categories={categoryNames(lines, group)} effectiveFrom={mode === "month" ? month : undefined} />
                   </td>
                 </tr>
               </Fragment>
@@ -299,22 +393,69 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
     </div>
   );
 
-  function reorder(line: LineDTO, rows: LineDTO[], dir: 1 | -1) {
-    const i = rows.findIndex((r) => r.id === line.id);
-    const other = rows[i + dir];
+  /** Swap a line with its neighbour inside its category. */
+  function swap(line: LineDTO, siblings: LineDTO[], dir: 1 | -1) {
+    const i = siblings.findIndex((r) => r.id === line.id);
+    const other = siblings[i + dir];
     if (!other) return;
-    // Give every row in the group a clean position, then swap the two.
-    const order = rows.map((r) => r.id);
-    [order[i], order[i + dir]] = [order[i + dir], order[i]];
-    order.forEach((id, idx) => {
-      const r = rows.find((x) => x.id === id)!;
-      if (r.sortOrder !== idx) void run("line.update", { lineId: id, patch: { sortOrder: idx } }, { revision: true, noReload: idx !== order.length - 1 });
-    });
+    const a = line.sortOrder;
+    const b = other.sortOrder === a ? a + dir : other.sortOrder;
+    void run("line.update", { lineId: other.id, patch: { sortOrder: a } }, { revision: true, noReload: true });
+    void run("line.update", { lineId: line.id, patch: { sortOrder: b } }, { revision: true });
   }
 }
 
-function LineDetails({ line, mode, onUpdate, showEvidence }: { line: LineDTO; mode: Mode; onUpdate: (patch: Record<string, unknown>, label: string) => void; showEvidence: boolean }) {
+interface Category {
+  /** Lowercased category name, or "" for lines without one. */
+  key: string;
+  name: string | null;
+  rows: LineDTO[];
+  /** Shown as plain rows with no heading: uncategorized lines, or a category whose only item shares its name. */
+  flat: boolean;
+}
+
+/** Group a budget group's lines by category, in the order the categories first appear. */
+function categorize(rows: LineDTO[]): Category[] {
+  const sorted = [...rows].sort((a, b) => a.sortOrder - b.sortOrder);
+  const map = new Map<string, Category>();
+  for (const l of sorted) {
+    const name = l.category?.trim() || null;
+    const key = (name ?? "").toLowerCase();
+    const c = map.get(key) ?? { key, name, rows: [], flat: false };
+    c.rows.push(l);
+    map.set(key, c);
+  }
+  const cats = [...map.values()];
+  for (const c of cats) c.flat = !c.name || (c.rows.length === 1 && c.rows[0].name.toLowerCase() === c.key);
+  // Uncategorized lines last.
+  return [...cats.filter((c) => c.name), ...cats.filter((c) => !c.name)];
+}
+
+function categoryNames(lines: LineDTO[], group: LineGroup) {
+  return [...new Set(lines.filter((l) => l.group === group && l.category?.trim()).map((l) => l.category!.trim()))];
+}
+
+function Remaining({ value, income }: { value: Minor | null; income: boolean }) {
+  if (value == null) return <span className="el-muted">—</span>;
+  if (income) return <span className="el-amount">{value > 0 ? `${formatMoney(value)} expected` : value < 0 ? `${formatMoney(-value)} above plan` : "received"}</span>;
+  return <span className={`el-amount ${value < 0 ? "el-loss" : ""}`}>{value < 0 ? `${formatMoney(-value)} over` : `${formatMoney(value)} left`}</span>;
+}
+
+function LineDetails({
+  line,
+  mode,
+  categories,
+  onUpdate,
+  showEvidence,
+}: {
+  line: LineDTO;
+  mode: Mode;
+  categories: string[];
+  onUpdate: (patch: Record<string, unknown>, label: string) => void;
+  showEvidence: boolean;
+}) {
   const { run } = useBudget();
+  const listId = useId();
   const overrides = Object.entries(line.overrides ?? {}).sort();
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 py-2 text-sm">
@@ -362,16 +503,32 @@ function LineDetails({ line, mode, onUpdate, showEvidence }: { line: LineDTO; mo
       </label>
       <label>
         <span className="el-label">Category</span>
-        <input className="el-input compact" maxLength={60} defaultValue={line.category ?? ""} onBlur={(e) => e.target.value.trim() !== (line.category ?? "") && onUpdate({ category: e.target.value.trim() || null }, "category")} />
+        <input className="el-input compact" list={listId} maxLength={60} placeholder="None" defaultValue={line.category ?? ""} onBlur={(e) => e.target.value.trim() !== (line.category ?? "") && onUpdate({ category: e.target.value.trim() || null }, "category")} />
+        <datalist id={listId}>
+          {categories.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
       </label>
-      <label>
+      <div>
         <span className="el-label">Starts</span>
-        <input className="el-input compact" type="month" defaultValue={line.effectiveFrom} onBlur={(e) => /^\d{4}-\d{2}$/.test(e.target.value) && e.target.value !== line.effectiveFrom && onUpdate({ effectiveFrom: e.target.value }, "start month")} />
-      </label>
-      <label>
+        <MonthPicker compact label={`${line.name} starts`} value={line.effectiveFrom} onChange={(m) => m !== line.effectiveFrom && onUpdate({ effectiveFrom: m }, "start month")} />
+      </div>
+      <div>
         <span className="el-label">Ends (optional)</span>
-        <input className="el-input compact" type="month" defaultValue={line.effectiveTo ?? ""} onBlur={(e) => (e.target.value || null) !== line.effectiveTo && onUpdate({ effectiveTo: e.target.value || null }, "end month")} />
-      </label>
+        {line.effectiveTo ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <MonthPicker compact label={`${line.name} ends`} min={line.effectiveFrom} value={line.effectiveTo} onChange={(m) => m !== line.effectiveTo && onUpdate({ effectiveTo: m }, "end month")} />
+            <button className="el-link text-xs" onClick={() => onUpdate({ effectiveTo: null }, "end month")}>
+              No end
+            </button>
+          </div>
+        ) : (
+          <button className="el-btn ghost small" onClick={() => onUpdate({ effectiveTo: addMonthsYm(line.effectiveFrom, 11) }, "end month")}>
+            Set an end month
+          </button>
+        )}
+      </div>
       <div>
         <span className="el-label">Target (optional)</span>
         <MoneyInput value={line.target} label={`Target for ${line.name}`} onCommit={(v) => onUpdate({ target: v }, "target")} />
@@ -413,10 +570,39 @@ function LineDetails({ line, mode, onUpdate, showEvidence }: { line: LineDTO; mo
   );
 }
 
-function AddLine({ group, label, effectiveFrom }: { group: LineGroup; label: string; effectiveFrom?: Ym }) {
+function AddLine({
+  group,
+  label,
+  effectiveFrom,
+  categories,
+  fixedCategory,
+  convert,
+  startOpen,
+  onDone,
+}: {
+  group: LineGroup;
+  label: string;
+  effectiveFrom?: Ym;
+  /** Existing categories to pick from, when the category isn't fixed. */
+  categories?: string[];
+  /** Add the item under this category. */
+  fixedCategory?: string;
+  /** An uncategorized line that becomes the category for the new item. */
+  convert?: LineDTO;
+  startOpen?: boolean;
+  onDone?: () => void;
+}) {
   const { run } = useBudget();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(!!startOpen);
   const [name, setName] = useState("");
+  const [category, setCategory] = useState("");
+  const listId = useId();
+  const close = () => {
+    setAdding(false);
+    setName("");
+    setCategory("");
+    onDone?.();
+  };
   if (!adding)
     return (
       <button className="el-btn ghost small" onClick={() => setAdding(true)}>
@@ -425,27 +611,46 @@ function AddLine({ group, label, effectiveFrom }: { group: LineGroup; label: str
     );
   const submit = async () => {
     const n = name.trim();
-    if (!n) return setAdding(false);
-    const res = await run<{ line: LineDTO }>("line.create", { input: { group, name: n, amount: null, effectiveFrom } }, { revision: true });
+    if (!n) return close();
+    if (convert && !convert.category && fixedCategory) {
+      await run("line.update", { lineId: convert.id, patch: { category: fixedCategory } }, { revision: true, noReload: true });
+    }
+    const cat = fixedCategory ?? (category.trim() || null);
+    const res = await run<{ line: LineDTO }>("line.create", { input: { group, name: n, category: cat, amount: null, effectiveFrom } }, { revision: true });
     if (res?.line) {
       setName("");
-      setAdding(false);
+      if (!fixedCategory) setCategory("");
+      if (startOpen) close();
     }
   };
   return (
     <form
-      className="flex flex-wrap items-center gap-2"
+      className="flex flex-wrap items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
-      <input className="el-input compact" style={{ maxWidth: 260 }} autoFocus aria-label={`${label}: name`} placeholder="Name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setAdding(false)} />
+      {!fixedCategory && (
+        <label className="text-xs">
+          <span className="el-label">Category (optional)</span>
+          <input className="el-input compact" style={{ maxWidth: 200 }} list={listId} placeholder="e.g. Housing" maxLength={60} value={category} onChange={(e) => setCategory(e.target.value)} onKeyDown={(e) => e.key === "Escape" && close()} />
+          <datalist id={listId}>
+            {(categories ?? []).map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </label>
+      )}
+      <label className="text-xs">
+        <span className="el-label">{fixedCategory ? `Line item in ${fixedCategory}` : "Line item"}</span>
+        <input className="el-input compact" style={{ maxWidth: 260 }} autoFocus placeholder={fixedCategory ? "e.g. Rent, Electric, Netflix" : "Name"} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && close()} />
+      </label>
       <button className="el-btn small" type="submit">
         Add
       </button>
-      <button className="el-btn ghost small" type="button" onClick={() => setAdding(false)}>
-        Cancel
+      <button className="el-btn ghost small" type="button" onClick={close}>
+        {startOpen ? "Cancel" : "Done"}
       </button>
     </form>
   );

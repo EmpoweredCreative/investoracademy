@@ -57,6 +57,20 @@ const normalize = (s: string) =>
 const titleCase = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
 /**
+ * A stable key for "who this was paid to or from", used to group activity and to file
+ * future transactions from the same payee the way earlier ones were filed.
+ */
+export function payeeKey(t: { counterparty?: string | null; description: string }): string {
+  return normalize(t.counterparty || t.description) || normalize(t.description) || "other";
+}
+
+/** A readable payee name: no long digit runs (card or reference numbers), at most 60 characters. */
+export function payeeLabel(t: { counterparty?: string | null; description: string }): string {
+  const raw = (t.counterparty || t.description).replace(/#?\d{4,}/g, "").replace(/\s+/g, " ").trim();
+  return (raw || "Unnamed payee").slice(0, 60);
+}
+
+/**
  * Build evidence per classified line, or per payee for unclassified activity.
  * Transfers, excluded and pending records are left out; one-time records count in the
  * historical average but not in the suggestion.

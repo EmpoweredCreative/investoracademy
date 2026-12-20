@@ -227,23 +227,24 @@ enum FundamentalVerdict {
 // ─── MODELS ──────────────────────────────────────────────────
 
 model User {
-  id                       String                @id @default(cuid())
-  name                     String?
-  email                    String                @unique
-  hashedPassword           String
-  timezone                 String                @default("America/New_York")
-  digestHour               Int                   @default(16)
-  digestMinute             Int                   @default(30)
-  notifyChannel            NotificationChannel   @default(IN_APP)
-  notifyFreq               NotificationFrequency @default(DAILY_DIGEST)
-  profileType              ProfileType? // Foundation: how this person earns (asked on first visit)
-  includeTradingInNetWorth Boolean               @default(true) // Foundation: count Trader's Corner accounts as assets
-  lastBudgetId             String? // Stewardship: the budget picker remembers the last valid selection
-  foresightConsentAt       DateTime? // Stewardship: agreed to send budget lines (names, groups, amounts) to the AI provider
-  failedLogins             Int                   @default(0) // consecutive wrong passwords
-  lockedUntil              DateTime? // sign-in refused until then (after too many wrong passwords)
-  createdAt                DateTime              @default(now())
-  updatedAt                DateTime              @updatedAt
+  id                         String                @id @default(cuid())
+  name                       String?
+  email                      String                @unique
+  hashedPassword             String
+  timezone                   String                @default("America/New_York")
+  digestHour                 Int                   @default(16)
+  digestMinute               Int                   @default(30)
+  notifyChannel              NotificationChannel   @default(IN_APP)
+  notifyFreq                 NotificationFrequency @default(DAILY_DIGEST)
+  profileType                ProfileType? // Foundation: how this person earns (asked on first visit)
+  includeTradingInNetWorth   Boolean               @default(true) // Foundation: count Trader's Corner accounts as assets
+  lastBudgetId               String? // Stewardship: the budget picker remembers the last valid selection
+  foresightConsentAt         DateTime? // Stewardship: agreed to send budget lines (names, groups, amounts) to the AI provider
+  foresightActivityConsentAt DateTime? // Stewardship: agreed to send payee summaries of bank activity (names, counts, totals) to the AI provider
+  failedLogins               Int                   @default(0) // consecutive wrong passwords
+  lockedUntil                DateTime? // sign-in refused until then (after too many wrong passwords)
+  createdAt                  DateTime              @default(now())
+  updatedAt                  DateTime              @updatedAt
 
   accounts               Account[]
   notifications          Notification[]

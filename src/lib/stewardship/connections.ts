@@ -4,6 +4,7 @@
  * is included automatically. Disconnecting deletes the credential and stops future
  * reads; records already imported stay (they're your history) and can be excluded.
  */
+import { fileLikeBefore } from "./activity";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
@@ -126,7 +127,8 @@ export async function syncBudget(userId: string, budgetId: string, f: typeof fet
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } });
   const today = todayIn(user?.timezone ?? "America/New_York");
   const assignments = await prisma.budgetSourceAssignment.findMany({ where: { budgetId }, include: { connection: true } });
-  const result = { added: 0, updated: 0, removed: 0, invoices: 0, unreadableInvoices: 0, errors: [] as string[] };
+  const result = { added: 0, updated: 0, removed: 0, filed: 0, invoices: 0, unreadableInvoices: 0, errors: [] as string[] };
+  const newIds: string[] = [];
   for (const a of assignments) {
     const provider = a.connection.provider as ProviderId;
     if (!a.connection.credentialEnc) continue;
@@ -158,7 +160,7 @@ export async function syncBudget(userId: string, budgetId: string, f: typeof fet
             });
             result.updated++;
           } else {
-            await prisma.budgetTransaction.create({
+            const created = await prisma.budgetTransaction.create({
               data: {
                 budgetId,
                 source: "mercury",
@@ -171,7 +173,9 @@ export async function syncBudget(userId: string, budgetId: string, f: typeof fet
                 pending: t.pending,
                 isTransfer: t.isTransfer,
               },
+              select: { id: true },
             });
+            newIds.push(created.id);
             result.added++;
           }
         }
@@ -212,6 +216,8 @@ export async function syncBudget(userId: string, budgetId: string, f: typeof fet
       await prisma.stewardshipConnection.update({ where: { id: a.connection.id }, data: { status: "error", lastError: msg } });
     }
   }
+  // New records from a payee you've filed before go to the same line.
+  result.filed = await fileLikeBefore(budgetId, newIds);
   void budget;
   void today;
   return result;

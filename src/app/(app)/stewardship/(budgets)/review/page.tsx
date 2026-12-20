@@ -11,6 +11,7 @@ import { ForesightPanel } from "@/components/stewardship/ForesightPanel";
 import { ReviewDecisions } from "@/components/stewardship/ReviewDecisions";
 import { VersionsDialog } from "@/components/stewardship/VersionsDialog";
 import { HistorySuggest } from "@/components/stewardship/HistorySuggest";
+import { ActivityRecommendations } from "@/components/stewardship/ActivityRecommendations";
 import { EmptyState, ErrorBlock, LoadingBlock, Notice } from "@/components/stewardship/ui";
 
 export default function ReviewPage() {
@@ -81,6 +82,7 @@ export default function ReviewPage() {
       {note && <Notice tone="info">{note}</Notice>}
       {!active && <p className="text-xs el-muted">Activating saves exactly what you see. Nothing is regenerated. You can keep editing afterwards.</p>}
       {foresight && <ForesightPanel onClose={() => setForesight(false)} />}
+      <ActivityRecommendations />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] items-start">
         <div className="space-y-4 min-w-0">

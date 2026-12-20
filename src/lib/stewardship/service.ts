@@ -457,6 +457,33 @@ export async function createLine(userId: string, budgetId: string, input: z.inpu
   const budget = await ownedBudget(userId, budgetId);
   checkRevision(budget.revision, expectedRevision);
   const p = lineInputSchema.parse(input);
+  if (p.category) {
+    // "utilities" joins an existing "Utilities" category instead of starting a second one.
+    const same = await prisma.budgetLine.findFirst({ where: { budgetId, group: p.group, deletedAt: null, category: { equals: p.category, mode: "insensitive" } }, select: { category: true } });
+    if (same?.category) p.category = same.category;
+  }
+  const placeholder = p.category ? await starterPlaceholder(budgetId, p.group, p.category) : null;
+  if (placeholder) {
+    // The first item added to a starter category ("Housing") takes over the empty
+    // starter line, so the category doesn't keep a blank "Housing" row beside "Rent".
+    const line = await prisma.budgetLine.update({
+      where: { id: placeholder.id },
+      data: {
+        name: p.name,
+        category: p.category,
+        ...(p.amount !== undefined ? { amount: toDb(p.amount) } : {}),
+        ...(p.schedule ? { schedule: p.schedule } : {}),
+        ...(p.dueDay !== undefined ? { dueDay: p.dueDay } : {}),
+        ...(p.effectiveFrom ? { effectiveFrom: dbDate(`${p.effectiveFrom}-01`) } : {}),
+        ...(p.note !== undefined ? { note: p.note } : {}),
+        userEdited: true,
+      },
+      include: { overrides: true },
+    });
+    const { revision } = await bump(budgetId);
+    await checkpoint(budgetId);
+    return { line: lineDTO(line), revision };
+  }
   const count = await prisma.budgetLine.count({ where: { budgetId, deletedAt: null } });
   if (count >= 400) throw new StewardshipError("A budget can hold up to 400 lines.");
   const max = await prisma.budgetLine.aggregate({ where: { budgetId, group: p.group }, _max: { sortOrder: true } });
@@ -485,6 +512,38 @@ export async function createLine(userId: string, budgetId: string, input: z.inpu
   const { revision } = await bump(budgetId);
   await checkpoint(budgetId);
   return { line: lineDTO(line), revision };
+}
+
+/**
+ * A starter line that's still exactly as the template made it: the only line in its
+ * category, named after the category, no amount, never edited, and nothing filed to it.
+ */
+async function starterPlaceholder(budgetId: string, group: string, category: string) {
+  const inCategory = await prisma.budgetLine.findMany({
+    where: { budgetId, group: group as never, deletedAt: null, category: { equals: category, mode: "insensitive" } },
+    select: { id: true, name: true, amount: true, userEdited: true, locked: true, sourceRef: true, _count: { select: { transactions: true, overrides: true } } },
+  });
+  if (inCategory.length !== 1) return null;
+  const l = inCategory[0];
+  const untouched = l.name.toLowerCase() === category.toLowerCase() && l.amount == null && !l.userEdited && !l.locked && !l.sourceRef && l._count.transactions === 0 && l._count.overrides === 0;
+  return untouched ? l : null;
+}
+
+/** Rename a category: every line in that group filed under it moves to the new name. */
+export async function renameCategory(userId: string, budgetId: string, group: string, from: string, to: string, expectedRevision?: number) {
+  const budget = await ownedBudget(userId, budgetId);
+  checkRevision(budget.revision, expectedRevision);
+  const g = z.enum(["INCOME", "EXPENSE", "DEBT_SERVICE", "ALLOCATION"]).parse(group);
+  const name = z.string().trim().min(1).max(60).parse(to);
+  const old = z.string().max(60).parse(from);
+  const res = await prisma.budgetLine.updateMany({
+    where: { budgetId, group: g, deletedAt: null, ...(old ? { category: { equals: old, mode: "insensitive" as const } } : { category: null }) },
+    data: { category: name },
+  });
+  if (res.count === 0) throw new StewardshipError("That category isn't in this budget.", 404, "NOT_FOUND");
+  const { revision } = await bump(budgetId);
+  await checkpoint(budgetId);
+  return { renamed: res.count, revision };
 }
 
 /**
