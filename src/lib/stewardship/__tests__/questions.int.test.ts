@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitQuestions } from "../foresight";
+import { splitQuestions, storedQuestions } from "../proposals";
 
 const byId = new Map([
   ["p1", { key: "out:hearthstone lending", label: "Hearthstone Lending" }],
@@ -27,5 +27,13 @@ describe("splitQuestions", () => {
     );
     expect(qs).toHaveLength(1);
     expect(qs[0].question).toBe("Is Riverbend the car loan?");
+  });
+
+  it("splits a lumped question saved before questions were split", () => {
+    const saved = [{ id: "q1", question: "What are the Hearthstone, Riverbend and Northpeak payments for?", options: ["Car loan", "Personal loan"], payees: [...byId.values()] }];
+    const qs = storedQuestions(saved);
+    expect(qs.map((q) => q.payees.length)).toEqual([2, 1, 1]);
+    expect(qs[1]).toEqual({ id: "q2", question: "What is the Riverbend CU payment for?", options: ["Car loan", "Personal loan"], payees: [byId.get("p3")] });
+    expect(storedQuestions(null)).toEqual([]);
   });
 });

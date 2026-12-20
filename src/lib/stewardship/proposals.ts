@@ -268,7 +268,7 @@ export function proposalDTO(p: ProposalRow, currentRevision: number) {
     baseRevision: p.baseRevision,
     stale: p.status === "open" && p.baseRevision !== currentRevision,
     changes: p.changes as unknown as EvaluatedChange[],
-    questions: (p.questions ?? []) as unknown as ProposalQuestion[],
+    questions: storedQuestions(p.questions),
     createdAt: p.createdAt.toISOString(),
   };
 }
@@ -470,3 +470,45 @@ export async function applySuggestionEvidence(
 }
 
 export { ymOf };
+
+/** The lender or company a payee name points to: its first word, e.g. "HEARTHSTONE LN 0000" and "Hearthstone Lending" are both "hearthstone". */
+const lenderOf = (label: string) => (label.toLowerCase().match(/[a-z0-9]+/g) ?? [label.toLowerCase()])[0];
+
+/**
+ * One question per lender or account. The model sometimes asks one question about
+ * several lenders ("What are the Hearthstone, Riverbend and Northpeak payments for?"), which
+ * forces one answer for different debts; those are split up here. Payee names that are
+ * the same lender (two spellings of one bank) stay together.
+ */
+export function splitQuestions(
+  qs: { question: string; payees: string[]; options: string[] }[],
+  byId: Map<string, { key: string; label: string }>
+): ProposalQuestion[] {
+  const out: ProposalQuestion[] = [];
+  const asked = new Set<string>();
+  for (const q of qs) {
+    const options = [...new Set(q.options.map((o) => o.trim().slice(0, 60)).filter(Boolean))].slice(0, 5);
+    const payees = [...new Set(q.payees)].map((id) => byId.get(id)).filter((p): p is NonNullable<typeof p> => !!p && !asked.has(p.key));
+    const groups = new Map<string, { key: string; label: string }[]>();
+    for (const p of payees) groups.set(lenderOf(p.label), [...(groups.get(lenderOf(p.label)) ?? []), p]);
+    for (const group of groups.values()) {
+      group.forEach((p) => asked.add(p.key));
+      const question = groups.size === 1 ? q.question.trim().slice(0, 200) : `What is the ${group[0].label} payment for?`;
+      if (!question) continue;
+      out.push({ id: `q${out.length + 1}`, question, options, payees: group.map((p) => ({ key: p.key, label: p.label })) });
+      if (out.length >= 10) return out;
+    }
+  }
+  return out;
+}
+
+/**
+ * Questions as saved on a proposal, split one per lender. Proposals saved before
+ * questions were split may still ask about several lenders at once; splitting
+ * here is deterministic, so the page and saving answers see the same ids.
+ */
+export function storedQuestions(raw: unknown): ProposalQuestion[] {
+  const qs = (Array.isArray(raw) ? raw : []) as ProposalQuestion[];
+  const byId = new Map(qs.flatMap((q) => q.payees.map((x) => [x.key, x] as const)));
+  return splitQuestions(qs.map((q) => ({ question: q.question, options: q.options, payees: q.payees.map((x) => x.key) })), byId);
+}

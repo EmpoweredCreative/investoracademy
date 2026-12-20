@@ -24,7 +24,7 @@ import type { Usage } from "@/lib/foundation/advisorLimits";
 import { parseMinor } from "./money";
 import { addMonthsYm, todayIn, ymOf } from "./months";
 import { analyzeHistory } from "./history";
-import { applySuggestionEvidence, createProposal, MAX_CHANGES, type ChangeSpec, type ProposalQuestion } from "./proposals";
+import { applySuggestionEvidence, createProposal, MAX_CHANGES, splitQuestions, storedQuestions, type ChangeSpec } from "./proposals";
 import { CONTEXT_KEY, listPayeeNotes, savePayeeNote, summarizeActivity } from "./activity";
 import { loadBudget, ownedBudget, StewardshipError } from "./service";
 
@@ -446,37 +446,6 @@ export function activityToSpecs(
   return { explanation, specs, questions };
 }
 
-/** The lender or company a payee name points to: its first word, e.g. "HEARTHSTONE LN 0000" and "Hearthstone Lending" are both "hearthstone". */
-const lenderOf = (label: string) => (label.toLowerCase().match(/[a-z0-9]+/g) ?? [label.toLowerCase()])[0];
-
-/**
- * One question per lender or account. The model sometimes asks one question about
- * several lenders ("What are the Hearthstone, Riverbend and Northpeak payments for?"), which
- * forces one answer for different debts; those are split up here. Payee names that are
- * the same lender (two spellings of one bank) stay together.
- */
-export function splitQuestions(
-  qs: { question: string; payees: string[]; options: string[] }[],
-  byId: Map<string, { key: string; label: string }>
-): ProposalQuestion[] {
-  const out: ProposalQuestion[] = [];
-  const asked = new Set<string>();
-  for (const q of qs) {
-    const options = [...new Set(q.options.map((o) => o.trim().slice(0, 60)).filter(Boolean))].slice(0, 5);
-    const payees = [...new Set(q.payees)].map((id) => byId.get(id)).filter((p): p is NonNullable<typeof p> => !!p && !asked.has(p.key));
-    const groups = new Map<string, { key: string; label: string }[]>();
-    for (const p of payees) groups.set(lenderOf(p.label), [...(groups.get(lenderOf(p.label)) ?? []), p]);
-    for (const group of groups.values()) {
-      group.forEach((p) => asked.add(p.key));
-      const question = groups.size === 1 ? q.question.trim().slice(0, 200) : `What is the ${group[0].label} payment for?`;
-      if (!question) continue;
-      out.push({ id: `q${out.length + 1}`, question, options, payees: group.map((p) => ({ key: p.key, label: p.label })) });
-      if (out.length >= 10) return out;
-    }
-  }
-  return out;
-}
-
 /**
  * Save the person's answers to Foresight's questions (and any general note) so this and
  * later analyses use them. Answers are stored per payee; nothing else changes.
@@ -494,7 +463,7 @@ export async function saveActivityAnswers(userId: string, budgetId: string, inpu
   if (p.proposalId && p.answers?.length) {
     const row = await prisma.budgetProposal.findFirst({ where: { id: p.proposalId, budgetId } });
     if (!row) throw new StewardshipError("Those questions aren't in this budget.", 404, "NOT_FOUND");
-    const qs = (row.questions ?? []) as unknown as ProposalQuestion[];
+    const qs = storedQuestions(row.questions);
     for (const a of p.answers) {
       const q = qs.find((x) => x.id === a.questionId);
       if (!q || !a.answer) continue;
