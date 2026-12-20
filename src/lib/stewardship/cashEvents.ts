@@ -35,7 +35,8 @@ export function cashEventsFrom(lines: PlanLine[], txns: Txn[], invoices: Invoice
 
   for (const ym of monthList(thisMonth, ymOf(end))) {
     for (const line of lines) {
-      if (!line.included) continue;
+      // Paid from savings: the fund covers it, so it isn't a draw on the cash being forecast.
+      if (!line.included || line.fromSavings) continue;
       const dates = occurrences(line, ym);
       if (!dates.length) continue;
       const planned = plannedFor(line, ym);

@@ -13,7 +13,7 @@
  * with no line is cash moving between your own accounts and counts nowhere.
  */
 import type { Minor } from "./money";
-import { addDays, dayIn, daysInMonth, monthsBetween, type Ym, type Ymd } from "./months";
+import { addDays, addMonthsYm, dayIn, daysInMonth, monthsBetween, type Ym, type Ymd } from "./months";
 
 export type LineGroup = "INCOME" | "EXPENSE" | "DEBT_SERVICE" | "ALLOCATION";
 export type Schedule = "WEEKLY" | "BIWEEKLY" | "SEMIMONTHLY" | "MONTHLY" | "QUARTERLY" | "ANNUAL" | "ONE_TIME" | "CUSTOM";
@@ -33,6 +33,8 @@ export interface PlanLine {
   effectiveFrom: Ym;
   effectiveTo?: Ym | null;
   included: boolean;
+  /** Paid from savings or another fund: listed with its dates, left out of monthly totals and the cash forecast. */
+  fromSavings?: boolean;
   /** month (YYYY-MM) → amount for that month */
   overrides?: Record<Ym, Minor>;
 }
@@ -114,6 +116,16 @@ export function plannedFor(line: PlanLine, ym: Ym): Minor | null {
   if (override != null) return override;
   if (line.amount == null) return null;
   return line.amount * occurrences(line, ym).length;
+}
+
+/** The first date on or after `from` that a line lands on, looking up to five years ahead. */
+export function nextDue(line: PlanLine, from: Ymd): Ymd | null {
+  let ym = from.slice(0, 7) as Ym;
+  for (let i = 0; i <= 60; i++, ym = addMonthsYm(ym, 1)) {
+    const d = occurrences(line, ym).find((x) => x >= from);
+    if (d) return d;
+  }
+  return null;
 }
 
 /** Long-run monthly equivalent of a line (for "per month" hints): weekly × 52 / 12 etc. */
@@ -235,7 +247,7 @@ export function summarizeMonth(lines: PlanLine[], txns: Txn[], ym: Ym, asOf: Ymd
     if (!activeIn(line, ym)) continue;
     const lm = lineMonth(line, ym, txns, asOf);
     rows.push(lm);
-    if (!line.included) continue;
+    if (!line.included || line.fromSavings) continue;
     if (lm.planned == null) unset.push(line.id);
     planned[line.group] += lm.planned ?? 0;
     actual[line.group] += lm.actual;

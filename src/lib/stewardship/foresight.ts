@@ -22,7 +22,7 @@ import { ADVISOR_MODEL } from "@/lib/foundation/advisor";
 import { AdvisorError, getAllowance, resolveKey, saveAssistant } from "@/lib/foundation/advisorService";
 import type { Usage } from "@/lib/foundation/advisorLimits";
 import { parseMinor } from "./money";
-import { addMonthsYm, todayIn, ymOf } from "./months";
+import { addMonthsYm, todayIn, ymOf, type Ym } from "./months";
 import { analyzeHistory } from "./history";
 import { applySuggestionEvidence, createProposal, MAX_CHANGES, splitQuestions, storedQuestions, type ChangeSpec, type ProposalDTO } from "./proposals";
 import { CONTEXT_KEY, listPayeeNotes, payeeTransactions, savePayeeNote, summarizeActivity, type PayeeTxn } from "./activity";
@@ -243,7 +243,9 @@ export const ActivitySchema = z.object({
         category: z.string().describe("The category this line item sits under, e.g. Housing, Utilities, Food, Subscriptions, Credit cards, Auto loans"),
         name: z.string().describe("Specific line item name, e.g. Mortgage (Hearthstone Lending), Electric, Netflix, Northpeak card. For update, a different name renames the line"),
         amount: z.string().describe('Dollars per occurrence for the schedule, e.g. "1450.00" ("0" for remove)'),
-        schedule: z.enum(["WEEKLY", "BIWEEKLY", "SEMIMONTHLY", "MONTHLY", "QUARTERLY", "ANNUAL"]),
+        schedule: z.enum(["WEEKLY", "BIWEEKLY", "SEMIMONTHLY", "MONTHLY", "QUARTERLY", "ANNUAL", "EVERY_N_MONTHS"]),
+        every_months: z.number().int().nullable().describe("EVERY_N_MONTHS only: 6 for twice a year, 24 for every two years"),
+        from_savings: z.boolean().describe("Paid from savings or another fund, not the monthly budget: bills that come every 6 months or less often"),
         due_day: z.number().int().nullable().describe("Day of month it usually lands, when the payee summary shows a consistent day"),
         payees: z
           .array(
@@ -286,6 +288,7 @@ The person needs to see every bill and every debt on its own line, so:
 - Starter lines in <lines> with no amount and a category-like name ("Housing", "Debt payments", "Groceries") are placeholders. Don't fill them with several bills. Add specific lines instead; the app replaces an untouched starter automatically when the first specific line is added to its category. To turn a starter into one specific item, use update with the new name.
 - If a line in <lines> already lumps several bills or debts together (its payees are listed as already_filed_under it in <activity>), recommend the separate lines and remove the lumped line.
 - A payee whose payments cover several kinds of spending (a store or warehouse-club card, Amazon, a credit card payment) can be split: put it on each line with a percent, and keep one payee's percents at 100 or less. Follow <notes> when the person has said how a payee is used. If you can't tell, give your best guess and ask.
+- Bills that come every 6 months or less often (auto insurance twice a year, vehicle registration every two years, a yearly membership or property tax paid directly) are paid from savings or another fund, not the monthly budget: give each its own line with its real schedule (EVERY_N_MONTHS with every_months 6 or 24, or ANNUAL) and from_savings true. Everything paid monthly or quarterly has from_savings false. Use <notes> when the person has said how a bill is paid.
 - Amounts: for recurring items use the typical amount at its real schedule. For variable spending use the monthly average as a MONTHLY amount. Round to whole dollars unless it's a fixed bill.
 - One-off purchases seen in only one month go to "Other", unless they're clearly yearly (insurance, registration, memberships): those become ANNUAL.
 - Transfers between the person's own accounts go in transfers, unless it's clearly saving, which is an ALLOCATION line.
@@ -335,6 +338,7 @@ export async function foresightAnalyze(userId: string, budgetId: string) {
     typical: dollars(p.typicalAmount),
     monthly_avg: dollars(p.avgPerMonth),
     day: p.typicalDay,
+    last: p.lastSeen,
     ...(p.filedUnder ? { already_filed_under: p.filedUnder } : {}),
   }));
   const rest = summary.rest ? `\nAlso ${summary.rest.payees} smaller payees: about $${dollars(summary.rest.outPerMonth)}/month out and $${dollars(summary.rest.inPerMonth)}/month in. They can't be filed individually.` : "";
@@ -381,7 +385,7 @@ export async function foresightAnalyze(userId: string, budgetId: string) {
 /** Validate the model's recommendations against this budget and the payees it was shown. Exported for tests. */
 export function activityToSpecs(
   out: z.infer<typeof ActivitySchema>,
-  summary: { period?: { months: number }; payees: { id: string; key: string; label: string; direction: "in" | "out"; count?: number; monthsSeen?: number; bankText?: string | null }[] },
+  summary: { period?: { months: number }; payees: { id: string; key: string; label: string; direction: "in" | "out"; count?: number; monthsSeen?: number; bankText?: string | null; lastSeen?: string }[] },
   lines: { id: string; locked: boolean; group: string; name: string }[],
   startMonth: string
 ) {
@@ -437,7 +441,7 @@ export function activityToSpecs(
         continue;
       }
       const rename = name.toLowerCase() !== line.name.toLowerCase() ? name : undefined;
-      specs.push({ op: "set_amount", lineId: line.id, amount, startMonth, category, ...(rename ? { rename } : {}), assumption, ...take(it.payees) });
+      specs.push({ op: "set_amount", lineId: line.id, amount, startMonth, category, ...(rename ? { rename } : {}), ...(it.from_savings ? { fromSavings: true } : {}), assumption, ...take(it.payees) });
     } else {
       // A monthly line for one payee that shows up only now and then isn't a bill; that spending belongs in "Other".
       const only = it.payees.length === 1 ? byId.get(it.payees[0].id) : undefined;
@@ -445,7 +449,23 @@ export function activityToSpecs(
         occasional++;
         continue;
       }
-      specs.push({ op: "add_line", group: it.group, name, category, amount, schedule: it.schedule, dueDay, startMonth, assumption, ...take(it.payees) });
+      const every = it.schedule === "EVERY_N_MONTHS" ? Math.round(it.every_months ?? 0) : null;
+      if (every != null && (every < 2 || every > 60)) {
+        dropped++;
+        continue;
+      }
+      const schedule = every != null ? ("CUSTOM" as const) : it.schedule === "EVERY_N_MONTHS" ? ("MONTHLY" as const) : it.schedule;
+      // Bills that skip months start at their next due month, counted from the last payment seen,
+      // so a twice-a-year bill is planned in the months it's really paid.
+      const months = every ?? (schedule === "QUARTERLY" ? 3 : schedule === "ANNUAL" ? 12 : null);
+      const last = it.payees.map((x) => byId.get(x.id)?.lastSeen).filter((d): d is string => !!d).sort().pop();
+      let start = startMonth;
+      if (months && last) {
+        start = last.slice(0, 7);
+        while (start < startMonth) start = addMonthsYm(start as Ym, months);
+      }
+      const due = dueDay ?? (months && last ? Number(last.slice(8, 10)) : undefined);
+      specs.push({ op: "add_line", group: it.group, name, category, amount, schedule, ...(every ? { intervalMonths: every } : {}), ...(it.from_savings ? { fromSavings: true } : {}), dueDay: due, startMonth: start, assumption, ...take(it.payees) });
     }
     if (specs.length >= MAX_CHANGES - 1) break;
   }

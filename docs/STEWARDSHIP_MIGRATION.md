@@ -4,7 +4,7 @@ Stewardship replaces the Foundation section. Budgets replaces Monthly Budget. Th
 
 ## 1. Schema changes (additive only)
 
-All changes are new tables, new enums and new nullable columns. Nothing is renamed or dropped, and every Foundation table (`IncomeSource`, `Bill`, `Debt`, `DebtPayment`, `BusinessMonth`, `BusinessExpense`, `Asset`, `NetWorthSnapshot`) stays exactly as it is.
+All changes are new tables, new enums, and new columns that are nullable or have a default. Nothing is renamed or dropped, and every Foundation table (`IncomeSource`, `Bill`, `Debt`, `DebtPayment`, `BusinessMonth`, `BusinessExpense`, `Asset`, `NetWorthSnapshot`) stays exactly as it is.
 
 | New | Purpose |
 | --- | --- |
@@ -20,6 +20,10 @@ All changes are new tables, new enums and new nullable columns. Nothing is renam
 | `StewardshipConnection`, `BudgetSourceAssignment` | Encrypted read-only provider keys per user, and the accounts or teams explicitly assigned to each budget. |
 | `StewardshipMigrationRun`, `StewardshipMigrationRecord` | The migration ledger: one record per source row, keyed by `(sourceTable, sourceId)`, with a hash of the source values. |
 | `User.lastBudgetId`, `User.foresightConsentAt` | The budget picker's last selection, and consent to send budget lines to the AI provider. |
+| `User.foresightActivityConsentAt` | Separate consent to send a payee summary of bank activity to the AI provider. |
+| `BudgetLine.fromSavings` (default `false`) | Paid from savings or another fund (e.g. auto insurance twice a year): listed with its schedule and next due date, left out of monthly totals and the cash forecast. |
+| `BudgetProposal.questions` | Foresight's questions with an activity proposal (one per lender or account). |
+| `BudgetPayeeNote` | The person's answers and notes about payees, sent with later analyses. |
 
 ### Applying it
 
@@ -84,6 +88,8 @@ Disconnecting erases the stored key and every budget assignment for that provide
 ## 4. Foresight data handling
 
 With consent, a Foresight request sends the budget type, the current month, and each line's id, name, group, amount, schedule, effective months and lock flag. It never sends transactions, account numbers, balances or personal details. The model has no tools: it can only return a structured change list. That list is validated against the budget (unknown or other-budget line ids are dropped, locked lines are blocked), evaluated by the deterministic calculation layer, and stored as a proposal. Nothing changes until the person accepts specific changes. If the budget changes in the meantime, the proposal is marked stale and must be recalculated.
+
+Recommendations from bank activity need their own consent. They send the lines as above plus a summary per payee for the last 12 months: a short id (`p1`…; the real payee key stays on the server), the payee name and the bank's wording with runs of 4+ digits removed, direction, count, months seen, typical and average amounts, usual day, last date, and the line it's filed under. They also send the person's own notes and answers. Never individual transactions, account names or numbers, or balances. Questions only cover payees seen more than once, never ATM withdrawals, one lender or account per question.
 
 ## 5. Tests
 

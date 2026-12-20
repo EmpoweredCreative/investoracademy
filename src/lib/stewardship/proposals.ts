@@ -30,6 +30,10 @@ export const changeSpecSchema = z.discriminatedUnion("op", [
     category: z.string().trim().min(1).max(60).optional(),
     amount: z.number().int(),
     schedule: schedule.default("MONTHLY"),
+    /** CUSTOM schedules: every N months (6 = twice a year, 24 = every two years). */
+    intervalMonths: z.number().int().min(1).max(60).optional(),
+    /** Paid from savings or another fund: kept out of monthly totals. */
+    fromSavings: z.boolean().optional(),
     dueDay: z.number().int().min(1).max(31).optional(),
     startMonth: ymStr,
     assumption: z.string().max(400).optional(),
@@ -45,6 +49,7 @@ export const changeSpecSchema = z.discriminatedUnion("op", [
     category: z.string().trim().min(1).max(60).optional(),
     /** New name, e.g. a starter "Housing" line that's really the mortgage. */
     rename: z.string().trim().min(1).max(80).optional(),
+    fromSavings: z.boolean().optional(),
     assumption: z.string().max(400).optional(),
     matchKeys,
     payees: payeeLabels,
@@ -133,7 +138,8 @@ export function evaluateChanges(specs: ChangeSpec[], lines: LineDTO[]): Evaluate
       };
     }
     if (spec.op === "add_line") {
-      const monthly = monthlyEquivalent({ amount: spec.amount, schedule: spec.schedule, intervalMonths: null }) ?? 0;
+      // Paid from savings: no effect on the monthly budget.
+      const monthly = spec.fromSavings ? 0 : (monthlyEquivalent({ amount: spec.amount, schedule: spec.schedule, intervalMonths: spec.intervalMonths ?? null }) ?? 0);
       const warnings: string[] = [];
       if (spec.group === "EXPENSE" && /\b(hire|salary|employee|developer|engineer|staff|payroll)\b/i.test(spec.name)) {
         warnings.push("Salary only. Employer payroll taxes, benefits and equipment usually add 15–30% and aren't included.");
@@ -141,7 +147,7 @@ export function evaluateChanges(specs: ChangeSpec[], lines: LineDTO[]): Evaluate
       return {
         id,
         spec,
-        label: spec.category && spec.category.toLowerCase() !== spec.name.toLowerCase() ? `Add "${spec.name}" under ${spec.category}` : `Add "${spec.name}"`,
+        label: `${spec.category && spec.category.toLowerCase() !== spec.name.toLowerCase() ? `Add "${spec.name}" under ${spec.category}` : `Add "${spec.name}"`}${howOften(spec.schedule, spec.intervalMonths)}${spec.fromSavings ? ", paid from savings" : ""}`,
         lineName: spec.name,
         category: spec.category ?? null,
         before: null,
@@ -176,15 +182,17 @@ export function evaluateChanges(specs: ChangeSpec[], lines: LineDTO[]): Evaluate
     switch (spec.op) {
       case "set_amount": {
         const after = spec.amount;
-        const afterMonthly = monthlyEquivalent({ ...line, amount: after }) ?? 0;
+        const savings = spec.fromSavings ?? line.fromSavings ?? false;
+        const afterMonthly = savings ? 0 : (monthlyEquivalent({ ...line, amount: after }) ?? 0);
+        const was = line.fromSavings ? 0 : beforeMonthly;
         return {
           ...base,
-          label: spec.rename && spec.rename !== line.name ? `Rename "${line.name}" to "${spec.rename}" and set its amount` : `Set "${line.name}" to a new amount`,
+          label: `${spec.rename && spec.rename !== line.name ? `Rename "${line.name}" to "${spec.rename}" and set its amount` : `Set "${line.name}" to a new amount`}${spec.fromSavings && !line.fromSavings ? ", paid from savings" : ""}`,
           before: line.amount,
           after,
           afterSchedule: line.schedule,
           startMonth: spec.startMonth,
-          monthlyCashImpact: sign(line.group) * (afterMonthly - beforeMonthly),
+          monthlyCashImpact: sign(line.group) * (afterMonthly - was),
           warnings: line.amount == null ? ["This line had no amount yet."] : [],
         };
       }
@@ -355,6 +363,8 @@ export async function applyProposal(
           category: spec.category ?? null,
           amount: spec.amount,
           schedule: spec.schedule,
+          intervalMonths: spec.schedule === "CUSTOM" ? (spec.intervalMonths ?? null) : null,
+          fromSavings: spec.fromSavings ?? false,
           dueDay: spec.dueDay ?? null,
           effectiveFrom: spec.startMonth,
           note: spec.assumption ?? null,
@@ -377,8 +387,9 @@ export async function applyProposal(
       const r = await updateLine(userId, budgetId, line.id, { amount }, startsLater ? { scope: "forward", month: spec.startMonth } : forward(spec.startMonth), revision);
       revision = r.revision;
       if (spec.op === "set_amount") {
-        const meta: { category?: string; name?: string } = {};
+        const meta: { category?: string; name?: string; fromSavings?: boolean } = {};
         if (spec.category && spec.category !== line.category) meta.category = spec.category;
+        if (spec.fromSavings !== undefined && spec.fromSavings !== line.fromSavings) meta.fromSavings = spec.fromSavings;
         if (spec.rename && spec.rename !== line.name) meta.name = spec.rename;
         if (Object.keys(meta).length) revision = (await updateLine(userId, budgetId, line.id, meta, {}, revision)).revision;
         if (spec.matchKeys?.length) filed += await fileByPayee(budgetId, spec.matchKeys, { lineId: line.id });
@@ -511,4 +522,12 @@ export function storedQuestions(raw: unknown): ProposalQuestion[] {
   const qs = (Array.isArray(raw) ? raw : []) as ProposalQuestion[];
   const byId = new Map(qs.flatMap((q) => q.payees.map((x) => [x.key, x] as const)));
   return splitQuestions(qs.map((q) => ({ question: q.question, options: q.options, payees: q.payees.map((x) => x.key) })), byId);
+}
+
+/** ", every 6 months" for schedules that skip months; nothing for monthly or more often. */
+function howOften(schedule: Schedule, intervalMonths?: number | null): string {
+  if (schedule === "QUARTERLY") return ", every 3 months";
+  if (schedule === "ANNUAL") return ", once a year";
+  if (schedule === "CUSTOM" && intervalMonths) return intervalMonths === 24 ? ", every 2 years" : `, every ${intervalMonths} months`;
+  return "";
 }

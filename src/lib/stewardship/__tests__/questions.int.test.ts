@@ -61,4 +61,20 @@ describe("splitQuestions", () => {
     expect(r.specs.map((x) => (x as { name: string }).name)).toEqual(["Electric", "Other"]);
     expect(r.explanation).toContain("comes out of Other");
   });
+
+  it("plans a twice-a-year bill paid from savings in the months it's really due", () => {
+    const payees = [{ id: "p1", key: "out:granite mutual", label: "Granite Mutual", direction: "out" as const, count: 2, monthsSeen: 2, bankText: null, lastSeen: "2026-09-14" }];
+    const out = {
+      items: [{ action: "add", line_id: null, group: "EXPENSE", category: "Insurance", name: "Auto insurance", amount: "640", schedule: "EVERY_N_MONTHS", every_months: 6, from_savings: true, due_day: null, payees: [{ id: "p1", percent: 100 }], reason: "" }],
+      transfers: [],
+      questions: [],
+      explanation: "",
+    };
+    const r = activityToSpecs(out as never, { period: { months: 12 }, payees }, [], "2027-01");
+    expect(r.specs).toHaveLength(1);
+    expect(r.specs[0]).toMatchObject({ op: "add_line", schedule: "CUSTOM", intervalMonths: 6, fromSavings: true, startMonth: "2027-03", dueDay: 14, amount: 64000 });
+    // A schedule the app can't plan isn't guessed at.
+    const bad = activityToSpecs({ ...out, items: [{ ...out.items[0], every_months: 1000 }] } as never, { period: { months: 12 }, payees }, [], "2027-01");
+    expect(bad.specs).toHaveLength(0);
+  });
 });

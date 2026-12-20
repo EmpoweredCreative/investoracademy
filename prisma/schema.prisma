@@ -1490,6 +1490,9 @@ model BudgetLine {
   note             String?
   /// Included in totals and analysis.
   included         Boolean         @default(true)
+  /// Paid from savings or another fund (e.g. auto insurance every 6 months): listed with its
+  /// schedule and next date, but left out of monthly totals and the cash forecast.
+  fromSavings      Boolean         @default(false)
   /// Locked lines are never changed by Foresight or sync, only by the user.
   locked           Boolean         @default(false)
   /// The user has edited this line by hand.

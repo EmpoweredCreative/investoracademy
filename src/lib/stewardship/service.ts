@@ -87,6 +87,7 @@ export function lineDTO(l: LineRow): LineDTO {
     effectiveFrom: ymOf(l.effectiveFrom),
     effectiveTo: l.effectiveTo ? ymOf(l.effectiveTo) : null,
     included: l.included,
+    fromSavings: l.fromSavings,
     overrides: Object.fromEntries(l.overrides.map((o) => [ymOf(o.month), Number(o.amount)])),
     target: toMinor(l.target),
     expectedOn: fromDbDate(l.expectedOn),
@@ -419,6 +420,7 @@ function lineFromDTO(l: LineDTO) {
     expectedOn: l.expectedOn ? dbDate(l.expectedOn) : null,
     note: l.note,
     included: l.included,
+    fromSavings: l.fromSavings ?? false,
     locked: l.locked,
     userEdited: l.userEdited,
     seriesId: l.seriesId,
@@ -449,6 +451,7 @@ export const lineInputSchema = z.object({
   expectedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   note: z.string().max(2000).nullable().optional(),
   included: z.boolean().optional(),
+  fromSavings: z.boolean().optional(),
   locked: z.boolean().optional(),
   sortOrder: z.number().int().optional(),
 });
@@ -503,6 +506,7 @@ export async function createLine(userId: string, budgetId: string, input: z.inpu
       expectedOn: p.expectedOn ? dbDate(p.expectedOn) : null,
       note: p.note ?? null,
       included: p.included ?? true,
+      fromSavings: p.fromSavings ?? false,
       locked: p.locked ?? false,
       userEdited: true,
       sortOrder: p.sortOrder ?? (max._max.sortOrder ?? -1) + 1,
@@ -640,6 +644,7 @@ export async function updateLine(
   if (p.expectedOn !== undefined) data.expectedOn = p.expectedOn ? dbDate(p.expectedOn) : null;
   if (p.note !== undefined) data.note = p.note;
   if (p.included !== undefined) data.included = p.included;
+  if (p.fromSavings !== undefined) data.fromSavings = p.fromSavings;
   if (p.locked !== undefined) data.locked = p.locked;
   if (p.sortOrder !== undefined) data.sortOrder = p.sortOrder;
   // Locking/unlocking or reordering isn't an edit of the plan's values.

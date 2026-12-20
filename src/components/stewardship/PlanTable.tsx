@@ -10,7 +10,7 @@ import Link from "next/link";
 import { Fragment, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Lock, Plus } from "lucide-react";
 import type { LineDTO } from "@/lib/stewardship/service";
-import { GROUP_ORDER, lineMonth, monthlyEquivalent, plannedFor, type LineGroup, type Schedule } from "@/lib/stewardship/plan";
+import { GROUP_ORDER, lineMonth, monthlyEquivalent, nextDue, plannedFor, type LineGroup, type Schedule } from "@/lib/stewardship/plan";
 import { groupLabel, SCHEDULE_LABEL, type BudgetKind } from "@/lib/stewardship/defaults";
 import { formatMoney, type Minor } from "@/lib/stewardship/money";
 import { addMonthsYm, formatMonth, monthList, type Ym } from "@/lib/stewardship/months";
@@ -122,6 +122,7 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
             <div className="flex flex-wrap gap-1 mt-1">
               {line.userEdited && (line.suggested != null || line.sourceRef) && <span className="el-chip gold">Edited by you</span>}
               {!line.included && <span className="el-chip warn">Excluded from totals</span>}
+              {line.included && line.fromSavings && <FromSavingsChip line={line} today={today} />}
               {line.amount == null && <span className="el-chip warn">Amount not set</span>}
               {line.schedule === "ONE_TIME" && <span className="el-chip">One time</span>}
               {line.effectiveTo && <span className="el-chip">Ends {formatMonth(line.effectiveTo, "short")}</span>}
@@ -191,6 +192,7 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
                 { label: "Why was this suggested?", hidden: !line.suggestionReason, onSelect: () => setWhy(line) },
                 { label: "Restore suggestion", hidden: line.suggested == null || line.amount === line.suggested, onSelect: () => update(line, { restoreSuggestion: true }, "restore suggestion") },
                 { label: "Mark as one-time", hidden: line.schedule === "ONE_TIME", onSelect: () => update(line, { schedule: "ONE_TIME" }, "mark one-time") },
+                { label: line.fromSavings ? "Pay from the monthly budget" : "Paid from savings", onSelect: () => update(line, { fromSavings: !line.fromSavings }, line.fromSavings ? "pay from budget" : "paid from savings") },
                 { label: line.included ? "Exclude from totals" : "Include in totals", onSelect: () => update(line, { included: !line.included }, line.included ? "exclude" : "include") },
                 { label: line.locked ? "Unlock (allow AI changes)" : "Lock against AI", onSelect: () => update(line, { locked: !line.locked }, line.locked ? "unlock" : "lock") },
                 { label: line.note ? "Edit note" : "Add note", onSelect: () => setOpen((o) => ({ ...o, [line.id]: true })) },
@@ -233,7 +235,7 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
 
   /** A category heading with subtotals for the items under it. */
   const renderCategoryHeader = (group: LineGroup, cat: Category, isCollapsed: boolean) => {
-    const rows = cat.rows.filter((l) => l.included);
+    const rows = cat.rows.filter((l) => l.included && !l.fromSavings);
     const sum = (f: (l: LineDTO) => Minor | null) => rows.reduce((a, l) => a + (f(l) ?? 0), 0);
     const months = rows.map((l) => lineMonth(l, month, txns, today));
     const remaining = months.some((m) => m.remaining != null) ? months.reduce((a, m) => a + (m.remaining ?? 0), 0) : null;
@@ -548,6 +550,9 @@ function LineDetails({
           <input type="checkbox" checked={line.included} onChange={(e) => onUpdate({ included: e.target.checked }, "inclusion")} /> Count in totals
         </label>
         <label className="flex items-center gap-2">
+          <input type="checkbox" checked={line.fromSavings ?? false} onChange={(e) => onUpdate({ fromSavings: e.target.checked }, "paid from savings")} /> Paid from savings (kept out of monthly totals)
+        </label>
+        <label className="flex items-center gap-2">
           <input type="checkbox" checked={line.locked} onChange={(e) => onUpdate({ locked: e.target.checked }, "lock")} /> Lock against AI changes
         </label>
       </div>
@@ -769,4 +774,10 @@ function MoveDialog({ line, kind, onClose, onMove }: { line: LineDTO | null; kin
       </div>
     </Dialog>
   );
+}
+
+/** A line paid from savings: says so, and when it's next due. */
+function FromSavingsChip({ line, today }: { line: LineDTO; today: string }) {
+  const next = nextDue(line, today);
+  return <span className="el-chip" title="Listed with its schedule but kept out of monthly totals and the cash forecast.">Paid from savings{next ? ` · next ${formatMonth(next.slice(0, 7), "short")}` : ""}</span>;
 }
