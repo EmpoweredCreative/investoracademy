@@ -127,16 +127,16 @@ export function ActivityRecommendations() {
         </div>
       )}
 
-      {canRun && <WhatToKnow key={context} initial={context} notes={payeeNotes} busy={busy} onForget={(id) => void forget(id)} onSave={(text) => void analyze({ context: text })} />}
+      {canRun && <WhatToKnow key={`notes-${context}`} initial={context} notes={payeeNotes} busy={busy} onForget={(id) => void forget(id)} onSave={(text) => void analyze({ context: text })} />}
 
       {error && <Notice tone="error">{error}</Notice>}
       {done && <Notice tone="info">{done}</Notice>}
 
-      {proposal && proposal.questions.length > 0 && <Questions key={proposal.id} proposal={proposal} busy={busy} onSubmit={(answers) => void analyze({ answers })} />}
+      {proposal && proposal.questions.length > 0 && <Questions key={`questions-${proposal.id}`} proposal={proposal} busy={busy} onSubmit={(answers) => void analyze({ answers })} />}
 
       {proposal && (
         <ProposalReview
-          key={proposal.id}
+          key={`review-${proposal.id}`}
           proposal={proposal}
           applyLabel="Add"
           onChange={(p) => setState((s) => (s ? { ...s, proposal: p && p.status === "open" ? p : null } : s))}
@@ -168,11 +168,11 @@ function Questions({ proposal, busy, onSubmit }: { proposal: ProposalDTO; busy: 
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {q.options.map((o) => (
               <label key={o} className="flex items-center gap-1.5">
-                <input type="radio" name={q.id} checked={picked[q.id] === o} onChange={() => setPicked((x) => ({ ...x, [q.id]: o }))} /> {o}
+                <input type="radio" name={`${proposal.id}-${q.id}`} checked={picked[q.id] === o} onChange={() => setPicked((x) => ({ ...x, [q.id]: o }))} /> {o}
               </label>
             ))}
             <label className="flex items-center gap-1.5">
-              <input type="radio" name={q.id} checked={picked[q.id] === "__other"} onChange={() => setPicked((x) => ({ ...x, [q.id]: "__other" }))} /> Something else
+              <input type="radio" name={`${proposal.id}-${q.id}`} checked={picked[q.id] === "__other"} onChange={() => setPicked((x) => ({ ...x, [q.id]: "__other" }))} /> Something else
             </label>
           </div>
           {picked[q.id] === "__other" && (

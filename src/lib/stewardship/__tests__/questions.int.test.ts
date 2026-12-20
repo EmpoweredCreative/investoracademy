@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { splitQuestions } from "../foresight";
+
+const byId = new Map([
+  ["p1", { key: "out:hearthstone lending", label: "Hearthstone Lending" }],
+  ["p2", { key: "out:hearthstone ln 0000", label: "HEARTHSTONE LN" }],
+  ["p3", { key: "out:riverbend cu", label: "Riverbend CU" }],
+  ["p4", { key: "out:northpeak card", label: "Northpeak Card" }],
+]);
+
+describe("splitQuestions", () => {
+  it("asks one question per lender, keeping two spellings of one lender together", () => {
+    const qs = splitQuestions([{ question: "What are these loan payments for?", payees: ["p1", "p3", "p2", "p4"], options: ["Mortgage", "HELOC", "Car loan", "Mortgage"] }], byId);
+    expect(qs.map((q) => q.question)).toEqual(["What is the Hearthstone Lending payment for?", "What is the Riverbend CU payment for?", "What is the Northpeak Card payment for?"]);
+    expect(qs[0].payees.map((p) => p.label)).toEqual(["Hearthstone Lending", "HEARTHSTONE LN"]);
+    expect(qs.map((q) => q.id)).toEqual(["q1", "q2", "q3"]);
+    expect(qs[0].options).toEqual(["Mortgage", "HELOC", "Car loan"]);
+  });
+
+  it("keeps a single-lender question as written and never asks about a payee twice", () => {
+    const qs = splitQuestions(
+      [
+        { question: "Is Riverbend the car loan?", payees: ["p3"], options: ["Yes", "No"] },
+        { question: "And these?", payees: ["p3", "p9"], options: ["Yes"] },
+      ],
+      byId
+    );
+    expect(qs).toHaveLength(1);
+    expect(qs[0].question).toBe("Is Riverbend the car loan?");
+  });
+});
