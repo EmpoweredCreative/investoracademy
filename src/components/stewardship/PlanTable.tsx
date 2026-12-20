@@ -32,7 +32,9 @@ const ADD_LABEL: Record<LineGroup, string> = {
 export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
   const { data, run } = useBudget();
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  // Categories start collapsed: the subtotals give the overview; open one to see its items.
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const isClosed = (key: string) => collapsed[key] ?? true;
   const [addingTo, setAddingTo] = useState<string | null>(null);
   const [scopeAsk, setScopeAsk] = useState<{ line: LineDTO; patch: Record<string, unknown>; label: string } | null>(null);
   const [why, setWhy] = useState<LineDTO | null>(null);
@@ -51,7 +53,7 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
   const groups = useMemo(() => GROUP_ORDER.map((g) => ({ group: g, cats: categorize(lines.filter((l) => l.group === g)) })), [lines]);
   // Keyboard order follows what's on screen: groups, then categories, skipping collapsed ones.
   const ordered = useMemo(
-    () => groups.flatMap(({ group, cats }) => cats.flatMap((c) => (c.flat || !collapsed[`${group}:${c.key}`] ? c.rows : []))),
+    () => groups.flatMap(({ group, cats }) => cats.flatMap((c) => (c.flat || !(collapsed[`${group}:${c.key}`] ?? true) ? c.rows : []))),
     [groups, collapsed]
   );
   if (!data || !budget) return null;
@@ -280,7 +282,7 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
           </>
         )}
         <td>
-          <Menu label={`Actions for category ${cat.name}`} items={[{ label: `Add a line item to ${cat.name}`, onSelect: () => setAddingTo(`${group}:${cat.key}`) }]} />
+          <Menu label={`Actions for category ${cat.name}`} items={[{ label: `Add a line item to ${cat.name}`, onSelect: () => { setCollapsed((c) => ({ ...c, [`${group}:${cat.key}`]: false })); setAddingTo(`${group}:${cat.key}`); } }]} />
         </td>
       </tr>
     );
@@ -330,7 +332,7 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
                 </tr>
                 {cats.map((cat) => {
                   const ck = `${group}:${cat.key}`;
-                  const isCollapsed = !cat.flat && !!collapsed[ck];
+                  const isCollapsed = !cat.flat && isClosed(ck);
                   return (
                     <Fragment key={ck}>
                       {!cat.flat && renderCategoryHeader(group, cat, isCollapsed)}

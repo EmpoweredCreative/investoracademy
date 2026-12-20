@@ -1,7 +1,6 @@
 import {
   Activity,
   FileSpreadsheet,
-  CreditCard,
   Scale,
   BookOpen,
   Briefcase,
@@ -71,12 +70,6 @@ export const STEWARDSHIP: Section = {
           description: "Personal and business budgets: plan, actuals, cash flow and forecast.",
           icon: Calculator,
           href: "/stewardship",
-        },
-        {
-          slug: "debt",
-          label: "Debt",
-          description: "Every balance and rate, and what you're paying lenders in interest.",
-          icon: CreditCard,
         },
         {
           slug: "net-worth",
