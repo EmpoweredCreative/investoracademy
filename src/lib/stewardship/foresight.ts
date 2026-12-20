@@ -28,6 +28,27 @@ import { applySuggestionEvidence, createProposal, MAX_CHANGES, type ChangeSpec }
 import { summarizeActivity } from "./activity";
 import { loadBudget, ownedBudget, StewardshipError } from "./service";
 
+/**
+ * Turn an AI provider failure into a message that says what to do. Only the error's
+ * class and status are logged: never the request, the response body or the key.
+ */
+function aiFailure(e: unknown, ownKey: boolean, fallback: string) {
+  const status = e instanceof Anthropic.APIError ? e.status : undefined;
+  console.error(`[foresight] AI call failed: ${e instanceof Error ? e.constructor.name : "unknown"}${status ? ` ${status}` : ""}`);
+  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
+    return new StewardshipError(
+      ownKey
+        ? "Your AI key was rejected by Anthropic. It may have been revoked or rotated. Add a current key in Settings → AI key."
+        : "The server's AI key was rejected by Anthropic. It may have been revoked or rotated. Add a current key in Settings → AI key, or update the server's key.",
+      503,
+      "AI_KEY"
+    );
+  }
+  if (e instanceof Anthropic.RateLimitError) return new StewardshipError(`Foresight is busy right now. Try again in a minute. ${fallback}`, 503, "AI_BUSY");
+  if (e instanceof Anthropic.BadRequestError) return new StewardshipError(`Foresight couldn't process this request. ${fallback}`, 502, "AI_REQUEST");
+  return new StewardshipError(`Foresight couldn't be reached. Try again in a minute. ${fallback}`, 503, "AI_UNAVAILABLE");
+}
+
 export async function foresightStatus(userId: string) {
   const [user, key] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { foresightConsentAt: true, foresightActivityConsentAt: true } }),
@@ -131,8 +152,8 @@ export async function foresightPropose(userId: string, budgetId: string, prompt:
         },
       ],
     });
-  } catch {
-    throw new StewardshipError("Foresight couldn't be reached. You can still make the change by hand in the table.", 503);
+  } catch (e) {
+    throw aiFailure(e, key.ownKey, "You can still make the change by hand in the table.");
   }
   const usage: Usage = {
     inputTokens: response.usage.input_tokens,
@@ -307,8 +328,8 @@ export async function foresightAnalyze(userId: string, budgetId: string) {
         },
       ],
     });
-  } catch {
-    throw new StewardshipError("Foresight couldn't be reached. Try again in a minute, or use Suggest from history, which doesn't use AI.", 503);
+  } catch (e) {
+    throw aiFailure(e, key.ownKey, "You can use Suggest from history meanwhile, which doesn't use AI.");
   }
   const usage: Usage = {
     inputTokens: response.usage.input_tokens,
