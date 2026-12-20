@@ -89,9 +89,9 @@ export const STEWARDSHIP: Section = {
           icon: Sparkles,
         },
         {
-          slug: "debt-consolidation",
-          label: "Debt Consolidation",
-          description: "Check whether rolling debts into one loan actually saves you money.",
+          slug: "debt-payoff",
+          label: "Debt Payoff",
+          description: "See what snowballing your payments or paying a little extra would save you.",
           icon: Landmark,
         },
         {
