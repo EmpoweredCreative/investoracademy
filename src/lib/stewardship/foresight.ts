@@ -233,7 +233,7 @@ export async function suggestFromHistory(userId: string, budgetId: string, range
 
 // ─── Recommendations from bank activity ─────────────────────────────
 
-const ActivitySchema = z.object({
+export const ActivitySchema = z.object({
   items: z
     .array(
       z.object({
