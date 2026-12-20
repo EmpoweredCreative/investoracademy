@@ -18,6 +18,8 @@ const schedule = z.enum(["WEEKLY", "BIWEEKLY", "SEMIMONTHLY", "MONTHLY", "QUARTE
 const matchKeys = z.array(z.string().max(80)).max(40).optional();
 /** Shown with a change so the person can see which payees it came from. */
 const payeeLabels = z.array(z.string().max(60)).max(40).optional();
+/** Part of each payment from a payee (a card used for groceries and gas): key and label from the server, percent from the model. */
+const shares = z.array(z.object({ key: z.string().max(80), label: z.string().max(60), percent: z.number().min(1).max(100) })).max(20).optional();
 
 /** What a proposal may ask for. Validated before anything is stored or shown. */
 export const changeSpecSchema = z.discriminatedUnion("op", [
@@ -33,6 +35,7 @@ export const changeSpecSchema = z.discriminatedUnion("op", [
     assumption: z.string().max(400).optional(),
     matchKeys,
     payees: payeeLabels,
+    shares,
   }),
   z.object({
     op: z.literal("set_amount"),
@@ -40,9 +43,12 @@ export const changeSpecSchema = z.discriminatedUnion("op", [
     amount: z.number().int(),
     startMonth: ymStr,
     category: z.string().trim().min(1).max(60).optional(),
+    /** New name, e.g. a starter "Housing" line that's really the mortgage. */
+    rename: z.string().trim().min(1).max(80).optional(),
     assumption: z.string().max(400).optional(),
     matchKeys,
     payees: payeeLabels,
+    shares,
   }),
   z.object({
     op: z.literal("adjust_percent"),
@@ -93,6 +99,14 @@ export interface EvaluatedChange {
 }
 
 export const MAX_CHANGES = 80;
+
+/** Something Foresight couldn't tell from the activity, asked of the person. Payee keys are never sent to the AI provider. */
+export interface ProposalQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  payees: { key: string; label: string }[];
+}
 
 const sign = (group: LineGroup) => (group === "INCOME" ? 1 : -1);
 
@@ -165,7 +179,7 @@ export function evaluateChanges(specs: ChangeSpec[], lines: LineDTO[]): Evaluate
         const afterMonthly = monthlyEquivalent({ ...line, amount: after }) ?? 0;
         return {
           ...base,
-          label: `Set "${line.name}" to a new amount`,
+          label: spec.rename && spec.rename !== line.name ? `Rename "${line.name}" to "${spec.rename}" and set its amount` : `Set "${line.name}" to a new amount`,
           before: line.amount,
           after,
           afterSchedule: line.schedule,
@@ -203,7 +217,7 @@ export function evaluateChanges(specs: ChangeSpec[], lines: LineDTO[]): Evaluate
       case "end_line":
         return {
           ...base,
-          label: `Stop "${line.name}"`,
+          label: spec.startMonth <= line.effectiveFrom ? `Remove "${line.name}"` : `Stop "${line.name}"`,
           before: line.amount,
           after: null,
           startMonth: spec.startMonth,
@@ -222,7 +236,7 @@ async function currentLines(budgetId: string) {
 export async function createProposal(
   userId: string,
   budgetId: string,
-  input: { source: "history" | "foresight" | "activity"; prompt?: string; explanation?: string; specs: unknown[] }
+  input: { source: "history" | "foresight" | "activity"; prompt?: string; explanation?: string; specs: unknown[]; questions?: ProposalQuestion[] }
 ) {
   const budget = await ownedBudget(userId, budgetId);
   const specs = z.array(changeSpecSchema).max(MAX_CHANGES).parse(input.specs);
@@ -236,6 +250,7 @@ export async function createProposal(
       explanation: input.explanation ?? null,
       baseRevision: budget.revision,
       changes: changes as unknown as Prisma.InputJsonValue,
+      ...(input.questions?.length ? { questions: input.questions as unknown as Prisma.InputJsonValue } : {}),
     },
   });
   return proposalDTO(row, budget.revision);
@@ -253,6 +268,7 @@ export function proposalDTO(p: ProposalRow, currentRevision: number) {
     baseRevision: p.baseRevision,
     stale: p.status === "open" && p.baseRevision !== currentRevision,
     changes: p.changes as unknown as EvaluatedChange[],
+    questions: (p.questions ?? []) as unknown as ProposalQuestion[],
     createdAt: p.createdAt.toISOString(),
   };
 }
@@ -307,9 +323,14 @@ export async function applyProposal(
   const lines = await currentLines(budgetId);
   await snapshot(budgetId, "before-proposal");
   const { updateLine, createLine } = await import("./service");
-  const { fileByPayee } = await import("./activity");
+  const { fileByPayee, fileByShares } = await import("./activity");
   let revision = budget.revision;
   let filed = 0;
+  // Split payees are filed after every line exists, since one payment can span several new lines.
+  const splits = new Map<string, { lineId: string; percent: number }[]>();
+  const addShares = (lineId: string, list?: { key: string; percent: number }[]) => {
+    for (const sh of list ?? []) splits.set(sh.key, [...(splits.get(sh.key) ?? []), { lineId, percent: sh.percent }]);
+  };
   const results: EvaluatedChange[] = [];
 
   for (const c of changes) {
@@ -342,6 +363,7 @@ export async function applyProposal(
       );
       revision = r.revision;
       if (spec.matchKeys?.length) filed += await fileByPayee(budgetId, spec.matchKeys, { lineId: r.line.id });
+      addShares(r.line.id, spec.shares);
       results.push({ ...c, spec, status: "accepted" });
       continue;
     }
@@ -354,28 +376,34 @@ export async function applyProposal(
       const startsLater = spec.startMonth > line.effectiveFrom;
       const r = await updateLine(userId, budgetId, line.id, { amount }, startsLater ? { scope: "forward", month: spec.startMonth } : forward(spec.startMonth), revision);
       revision = r.revision;
-      if (spec.op === "set_amount" && spec.category && spec.category !== line.category) {
-        revision = (await updateLine(userId, budgetId, line.id, { category: spec.category }, {}, revision)).revision;
+      if (spec.op === "set_amount") {
+        const meta: { category?: string; name?: string } = {};
+        if (spec.category && spec.category !== line.category) meta.category = spec.category;
+        if (spec.rename && spec.rename !== line.name) meta.name = spec.rename;
+        if (Object.keys(meta).length) revision = (await updateLine(userId, budgetId, line.id, meta, {}, revision)).revision;
+        if (spec.matchKeys?.length) filed += await fileByPayee(budgetId, spec.matchKeys, { lineId: line.id });
+        addShares(line.id, spec.shares);
       }
-      if (spec.op === "set_amount" && spec.matchKeys?.length) filed += await fileByPayee(budgetId, spec.matchKeys, { lineId: line.id });
     } else if (spec.op === "mark_one_time") {
       const r = await updateLine(userId, budgetId, line.id, { schedule: "ONE_TIME" }, {}, revision);
       revision = r.revision;
     } else if (spec.op === "end_line") {
       const end = addMonthsYm(spec.startMonth, -1);
-      const r = await updateLine(
-        userId,
-        budgetId,
-        line.id,
-        end < line.effectiveFrom ? { included: false } : { effectiveTo: end },
-        {},
-        revision
-      );
-      revision = r.revision;
+      if (end < line.effectiveFrom) {
+        // Never started (e.g. a lumped line replaced in a draft): remove it. Undo from version history.
+        const { deleteLine } = await import("./service");
+        revision = (await deleteLine(userId, budgetId, line.id, {}, revision)).revision;
+        // Its automatically filed records go back to unfiled unless a new line claimed them above.
+        await prisma.budgetTransaction.updateMany({ where: { budgetId, lineId: line.id, userEditedAt: null }, data: { lineId: null } });
+      } else {
+        const r = await updateLine(userId, budgetId, line.id, { effectiveTo: end }, {}, revision);
+        revision = r.revision;
+      }
     }
     results.push({ ...c, spec, status: "accepted" });
   }
 
+  if (splits.size) filed += await fileByShares(budgetId, splits);
   const anyAccepted = results.some((r) => r.status === "accepted");
   const row = await prisma.budgetProposal.update({
     where: { id: proposalId },

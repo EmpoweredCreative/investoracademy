@@ -1455,6 +1455,7 @@ model Budget {
   transactions      BudgetTransaction[]
   versions          BudgetVersion[]
   proposals         BudgetProposal[]
+  payeeNotes        BudgetPayeeNote[]
   imports           BudgetImportBatch[]
   reviewItems       BudgetReviewItem[]
   sourceAssignments BudgetSourceAssignment[]
@@ -1618,6 +1619,8 @@ model BudgetProposal {
   status       String    @default("open") // open | applied | partial | rejected | cancelled
   baseRevision Int
   changes      Json
+  /// Foresight's questions about payees it couldn't classify (activity proposals only).
+  questions    Json?
   explanation  String?
   createdAt    DateTime  @default(now())
   decidedAt    DateTime?
@@ -1750,4 +1753,21 @@ model StewardshipMigrationRecord {
 
   @@unique([sourceTable, sourceId])
   @@index([userId])
+}
+
+/// What the person has told Foresight about a payee ("our store card is for groceries and gas"),
+/// or about the budget as a whole (payeeKey "_context"). Sent with later analyses as their own notes.
+model BudgetPayeeNote {
+  id        String   @id @default(cuid())
+  budgetId  String
+  /// in:/out: plus the normalized payee (see activity.ts), or "_context".
+  payeeKey  String
+  label     String
+  note      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  budget Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@unique([budgetId, payeeKey])
 }

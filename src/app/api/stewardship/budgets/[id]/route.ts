@@ -13,6 +13,8 @@ import {
   foresightPropose,
   suggestFromHistory,
   foresightAnalyze,
+  saveActivityAnswers,
+  deleteActivityNote,
   activityState,
   maybeAnalyzeAfterSync,
 } from "@/lib/stewardship/foresight";
@@ -238,6 +240,17 @@ async function run(
       return b.auto
         ? maybeAnalyzeAfterSync(userId, id)
         : { ran: true, proposal: await foresightAnalyze(userId, id) };
+    // Answers to Foresight's questions and notes about payees; optionally re-run with them.
+    case "activity.answer": {
+      const saved = await saveActivityAnswers(userId, id, {
+        proposalId: z.string().optional().parse(b.proposalId),
+        answers: b.answers as never,
+        context: z.string().optional().parse(b.context),
+      });
+      return b.reanalyze ? { ...saved, ran: true, proposal: await foresightAnalyze(userId, id) } : saved;
+    }
+    case "activity.note.delete":
+      return deleteActivityNote(userId, id, str.parse(b.noteId));
     case "proposal.history":
       return suggestFromHistory(userId, id, {
         from: ym.parse(b.from),

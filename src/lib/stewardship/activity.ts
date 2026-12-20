@@ -54,6 +54,7 @@ interface Row {
 }
 
 const MAX_PAYEES = 150;
+const SPLIT = "__split__";
 
 /**
  * Summarize up to the last 12 months of this budget's activity. Averages use complete
@@ -91,7 +92,8 @@ export async function summarizeActivity(budgetId: string, today: string): Promis
   const parents = new Set(splitParents.map((s) => s.splitParentId!));
   const lineName = new Map(lines.map((l) => [l.id, l.name]));
 
-  const usable = rows.filter((r) => !r.pending && !r.excluded && !r.isTransfer && !parents.has(r.id));
+  // Split parts are counted through their original, so a payee's count and amounts stay true.
+  const usable = rows.filter((r) => !r.pending && !r.excluded && !r.isTransfer && !r.splitParentId);
   const skipped = rows.length - usable.length;
   const months = [...new Set(usable.map((r) => fromDbDate(r.date)!.slice(0, 7)))].sort();
   if (months.length === 0) {
@@ -142,7 +144,8 @@ export async function summarizeActivity(budgetId: string, today: string): Promis
     b.months.add(date.slice(0, 7));
     b.days.push(Number(date.slice(8, 10)));
     if (date > b.last) b.last = date;
-    if (r.lineId) b.filed.set(r.lineId, (b.filed.get(r.lineId) ?? 0) + 1);
+    const filedAs = parents.has(r.id) ? SPLIT : r.lineId;
+    if (filedAs) b.filed.set(filedAs, (b.filed.get(filedAs) ?? 0) + 1);
     buckets.set(key, b);
   }
 
@@ -166,7 +169,7 @@ export async function summarizeActivity(budgetId: string, today: string): Promis
       typicalAmount: sorted[Math.floor(sorted.length / 2)],
       typicalDay: b.amounts.length >= 2 && hits / b.amounts.length >= 0.6 ? day : null,
       lastSeen: b.last,
-      filedUnder: filed && filed[1] * 2 > b.amounts.length ? (lineName.get(filed[0]) ?? null) : null,
+      filedUnder: filed && filed[1] * 2 > b.amounts.length ? (filed[0] === SPLIT ? "split across several lines" : (lineName.get(filed[0]) ?? null)) : null,
     };
   });
   const sumPer = (dir: "in" | "out") => Math.round(extra.filter((b) => b.direction === dir).reduce((a, b) => a + b.periodTotal, 0) / period.length);
@@ -185,83 +188,166 @@ export async function summarizeActivity(budgetId: string, today: string): Promis
   };
 }
 
+/** The payee key a transaction is grouped and filed by: direction plus normalized payee. */
+export const keyOf = (t: { amount: bigint | number; description: string; counterparty?: string | null }) => `${Number(t.amount) > 0 ? "in" : "out"}:${payeeKey(t)}`;
+
+/** Parts of a payment for a split: a line and its share in percent (1–100). */
+export type Share = { lineId: string; percent: number };
+
 /**
- * File this budget's transactions from the given payees. Only records that aren't filed
- * yet and that the user hasn't edited are touched, so manual choices always win.
+ * Records from these payees that may be (re)filed automatically: not edited by the user,
+ * not themselves a split part, and not split by the user. A record that was filed or
+ * split automatically before can be moved, which is how a corrected recommendation
+ * takes effect. Splits Foresight made are undone first.
+ */
+async function refilable(budgetId: string, keys: Set<string>) {
+  const rows = await prisma.budgetTransaction.findMany({
+    where: { budgetId, userEditedAt: null, splitParentId: null, isTransfer: false, pending: false },
+    select: { id: true, amount: true, description: true, counterparty: true, date: true },
+  });
+  const mine = rows.filter((r) => keys.has(keyOf(r)));
+  if (mine.length === 0) return [];
+  const parts = await prisma.budgetTransaction.findMany({
+    where: { budgetId, splitParentId: { in: mine.map((m) => m.id) } },
+    select: { splitParentId: true, userEditedAt: true },
+  });
+  const userSplit = new Set(parts.filter((p) => p.userEditedAt).map((p) => p.splitParentId!));
+  const autoSplit = new Set(parts.filter((p) => !p.userEditedAt).map((p) => p.splitParentId!));
+  const ok = mine.filter((m) => !userSplit.has(m.id));
+  const undo = ok.filter((m) => autoSplit.has(m.id)).map((m) => m.id);
+  if (undo.length) await prisma.budgetTransaction.deleteMany({ where: { budgetId, splitParentId: { in: undo } } });
+  return ok;
+}
+
+/**
+ * File this budget's transactions from the given payees under one line, or mark them as
+ * transfers. Records you filed or split yourself are never touched.
  */
 export async function fileByPayee(budgetId: string, keys: string[], patch: { lineId: string } | { isTransfer: true }) {
   if (keys.length === 0) return 0;
-  const wanted = new Set(keys);
-  const rows = await prisma.budgetTransaction.findMany({
-    where: { budgetId, lineId: null, userEditedAt: null, isTransfer: false },
-    select: { id: true, amount: true, description: true, counterparty: true },
-  });
-  const ids = rows.filter((r) => wanted.has(`${Number(r.amount) > 0 ? "in" : "out"}:${payeeKey(r)}`)).map((r) => r.id);
-  if (ids.length === 0) return 0;
+  const rows = await refilable(budgetId, new Set(keys));
+  if (rows.length === 0) return 0;
   const res = await prisma.budgetTransaction.updateMany({
-    where: { id: { in: ids }, budgetId },
-    data: patch,
+    where: { id: { in: rows.map((r) => r.id) }, budgetId },
+    data: "lineId" in patch ? { lineId: patch.lineId } : { isTransfer: true, lineId: null },
   });
   return res.count;
 }
 
+/** Split amounts by percent; the cents left over go to the last part. A share under 100% leaves the rest unfiled. */
+export function splitAmounts(amount: number, shares: Share[]): { amount: number; lineId: string | null }[] {
+  const total = shares.reduce((a, s) => a + s.percent, 0);
+  const parts = shares.map((s) => ({ amount: Math.round((amount * s.percent) / 100), lineId: s.lineId as string | null }));
+  if (total < 100) parts.push({ amount: 0, lineId: null });
+  const used = parts.reduce((a, p) => a + p.amount, 0);
+  parts[parts.length - 1].amount += amount - used;
+  return parts.filter((p) => p.amount !== 0);
+}
+
+/** Split one record into automatic parts (not marked as edited by you, so a later recommendation can redo them). */
+async function autoSplit(budgetId: string, t: { id: string; amount: bigint | number; description: string; counterparty: string | null; date: Date }, shares: Share[]) {
+  const parts = splitAmounts(Number(t.amount), shares);
+  if (parts.length < 2) {
+    await prisma.budgetTransaction.update({ where: { id: t.id }, data: { lineId: parts[0]?.lineId ?? null } });
+    return;
+  }
+  await prisma.$transaction([
+    prisma.budgetTransaction.deleteMany({ where: { splitParentId: t.id } }),
+    prisma.budgetTransaction.update({ where: { id: t.id }, data: { lineId: null } }),
+    ...parts.map((p, i) =>
+      prisma.budgetTransaction.create({
+        data: {
+          budgetId,
+          date: t.date,
+          amount: BigInt(p.amount),
+          description: `${t.description} (part ${i + 1})`,
+          counterparty: t.counterparty,
+          lineId: p.lineId,
+          splitParentId: t.id,
+          source: "split",
+          externalId: `${t.id}:${i}`,
+        },
+      })
+    ),
+  ]);
+}
+
+/** Split each payment from these payees across lines by percent (e.g. a card used for groceries and gas). */
+export async function fileByShares(budgetId: string, byKey: Map<string, Share[]>) {
+  if (byKey.size === 0) return 0;
+  const rows = await refilable(budgetId, new Set(byKey.keys()));
+  const full = await prisma.budgetTransaction.findMany({ where: { id: { in: rows.map((r) => r.id) } }, select: { id: true, amount: true, description: true, counterparty: true, date: true } });
+  for (const t of full) await autoSplit(budgetId, t, byKey.get(keyOf(t))!);
+  return full.length;
+}
+
 /**
  * After a sync: file each new, unfiled transaction the way the most recent earlier one
- * from the same payee was filed (a line, or a transfer the user marked). Deterministic;
- * no AI involved.
+ * from the same payee was filed: a line, a transfer, or a split in the same proportions.
+ * Deterministic; no AI involved.
  */
 export async function fileLikeBefore(budgetId: string, newIds: string[]) {
   if (newIds.length === 0) return 0;
   const fresh = await prisma.budgetTransaction.findMany({
-    where: {
-      id: { in: newIds },
-      budgetId,
-      lineId: null,
-      userEditedAt: null,
-      isTransfer: false,
-    },
-    select: { id: true, amount: true, description: true, counterparty: true },
+    where: { id: { in: newIds }, budgetId, lineId: null, userEditedAt: null, isTransfer: false, splitParentId: null },
+    select: { id: true, amount: true, description: true, counterparty: true, date: true },
   });
   if (fresh.length === 0) return 0;
-  const [prior, liveLines] = await Promise.all([
+  const [prior, children, liveLines] = await Promise.all([
     prisma.budgetTransaction.findMany({
-      where: {
-        budgetId,
-        id: { notIn: newIds },
-        OR: [{ lineId: { not: null } }, { isTransfer: true, userEditedAt: { not: null } }],
-      },
-      select: {
-        amount: true,
-        description: true,
-        counterparty: true,
-        lineId: true,
-        isTransfer: true,
-        date: true,
-      },
+      where: { budgetId, id: { notIn: newIds }, splitParentId: null },
+      select: { id: true, amount: true, description: true, counterparty: true, lineId: true, isTransfer: true, userEditedAt: true, date: true },
       orderBy: { date: "desc" },
     }),
-    prisma.budgetLine.findMany({
-      where: { budgetId, deletedAt: null },
-      select: { id: true },
-    }),
+    prisma.budgetTransaction.findMany({ where: { budgetId, splitParentId: { not: null } }, select: { splitParentId: true, amount: true, lineId: true } }),
+    prisma.budgetLine.findMany({ where: { budgetId, deletedAt: null }, select: { id: true } }),
   ]);
   const live = new Set(liveLines.map((l) => l.id));
-  const memory = new Map<string, { lineId: string | null; isTransfer: boolean }>();
+  const partsOf = new Map<string, { amount: number; lineId: string | null }[]>();
+  for (const c of children) partsOf.set(c.splitParentId!, [...(partsOf.get(c.splitParentId!) ?? []), { amount: Number(c.amount), lineId: c.lineId }]);
+
+  type Memory = { lineId: string } | { isTransfer: true } | { shares: Share[] };
+  const memory = new Map<string, Memory>();
   for (const p of prior) {
-    const k = `${Number(p.amount) > 0 ? "in" : "out"}:${payeeKey(p)}`;
+    const k = keyOf(p);
     if (memory.has(k)) continue;
-    if (p.lineId && !live.has(p.lineId)) continue;
-    memory.set(k, { lineId: p.lineId, isTransfer: p.isTransfer && !p.lineId });
+    const parts = partsOf.get(p.id);
+    if (parts) {
+      const total = Number(p.amount);
+      const shares = parts.filter((x) => x.lineId && live.has(x.lineId)).map((x) => ({ lineId: x.lineId!, percent: Math.round((x.amount / total) * 10000) / 100 }));
+      if (shares.length) memory.set(k, { shares });
+    } else if (p.lineId && live.has(p.lineId)) memory.set(k, { lineId: p.lineId });
+    else if (p.isTransfer && p.userEditedAt) memory.set(k, { isTransfer: true });
   }
   let filed = 0;
   for (const t of fresh) {
-    const m = memory.get(`${Number(t.amount) > 0 ? "in" : "out"}:${payeeKey(t)}`);
+    const m = memory.get(keyOf(t));
     if (!m) continue;
-    await prisma.budgetTransaction.update({
-      where: { id: t.id },
-      data: m.lineId ? { lineId: m.lineId } : { isTransfer: true },
-    });
+    if ("shares" in m) await autoSplit(budgetId, t, m.shares);
+    else await prisma.budgetTransaction.update({ where: { id: t.id }, data: m });
     filed++;
   }
   return filed;
+}
+
+// ─── What you've told Foresight ─────────────────────────────
+
+export const CONTEXT_KEY = "_context";
+
+export async function listPayeeNotes(budgetId: string) {
+  const rows = await prisma.budgetPayeeNote.findMany({ where: { budgetId }, orderBy: { updatedAt: "desc" } });
+  return rows.map((r) => ({ id: r.id, payeeKey: r.payeeKey, label: r.label, note: r.note, updatedAt: r.updatedAt.toISOString() }));
+}
+
+export async function savePayeeNote(budgetId: string, payeeKey: string, label: string, note: string) {
+  const text = note.trim().slice(0, 500);
+  if (!text) {
+    await prisma.budgetPayeeNote.deleteMany({ where: { budgetId, payeeKey } });
+    return;
+  }
+  await prisma.budgetPayeeNote.upsert({
+    where: { budgetId_payeeKey: { budgetId, payeeKey } },
+    create: { budgetId, payeeKey, label: label.slice(0, 60), note: text },
+    update: { label: label.slice(0, 60), note: text },
+  });
 }

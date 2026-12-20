@@ -27,9 +27,9 @@ vi.mock("@anthropic-ai/sdk", () => ({
 }));
 vi.mock("@anthropic-ai/sdk/helpers/zod", () => ({ zodOutputFormat: () => ({ type: "json_schema" }) }));
 
-const { foresightAnalyze, setActivityConsent, maybeAnalyzeAfterSync, activityState } = await import("../foresight");
+const { foresightAnalyze, setActivityConsent, maybeAnalyzeAfterSync, activityState, saveActivityAnswers } = await import("../foresight");
 const { applyProposal } = await import("../proposals");
-const { createBudget, createLine, loadBudget, renameCategory } = await import("../service");
+const { createBudget, createLine, loadBudget, renameCategory, splitTransaction } = await import("../service");
 const { fileLikeBefore } = await import("../activity");
 
 /** Payee ids by name, read back from what was sent, so the mock answers like the model would. */
@@ -46,7 +46,7 @@ async function seed(budgetId: string) {
   let n = 0;
   const tx = (date: string, amount: number, description: string, extra: Record<string, unknown> = {}) =>
     prisma.budgetTransaction.create({
-      data: { budgetId, source: "mercury", externalId: `t${++n}`, sourceAccount: "Personal Checking ••3337", date: new Date(`${date}T00:00:00Z`), amount: BigInt(amount), description, ...extra },
+      data: { budgetId, source: "mercury", externalId: `t${++n}`, sourceAccount: "Checking ••0000", date: new Date(`${date}T00:00:00Z`), amount: BigInt(amount), description, ...extra },
     });
   for (const m of months) {
     await tx(`${m}-01`, -145000, "ACME PROPERTY MGMT #12345678");
@@ -86,10 +86,11 @@ describe("Recommendations from bank activity", () => {
       return {
         explanation: "Recommendations.",
         transfers: [id("savings")],
+        questions: [],
         items: [
-          { action: "add", line_id: null, group: "EXPENSE", category: "Housing", name: "Rent", amount: "1450.00", schedule: "MONTHLY", due_day: 1, payees: [id("property")], reason: "Paid 3 of 3 months on the 1st" },
-          { action: "add", line_id: null, group: "EXPENSE", category: "Subscriptions", name: "Netflix", amount: "15.99", schedule: "MONTHLY", due_day: 15, payees: [id("netflix"), "p999"], reason: "Monthly" },
-          { action: "update", line_id: salary.id, group: "INCOME", category: "Salary", name: "Salary", amount: "4000.00", schedule: "MONTHLY", due_day: 28, payees: [id("payroll")], reason: "Monthly pay" },
+          { action: "add", line_id: null, group: "EXPENSE", category: "Housing", name: "Rent", amount: "1450.00", schedule: "MONTHLY", due_day: 1, payees: [{ id: id("property"), percent: 100 }], reason: "Paid 3 of 3 months on the 1st" },
+          { action: "add", line_id: null, group: "EXPENSE", category: "Subscriptions", name: "Netflix", amount: "15.99", schedule: "MONTHLY", due_day: 15, payees: [{ id: id("netflix"), percent: 100 }, { id: "p999", percent: 100 }], reason: "Monthly" },
+          { action: "update", line_id: salary.id, group: "INCOME", category: "Salary", name: "Salary", amount: "4000.00", schedule: "MONTHLY", due_day: 28, payees: [{ id: id("payroll"), percent: 100 }], reason: "Monthly pay" },
           // Not this budget's line, and an invented one: both dropped.
           { action: "update", line_id: theirs.line.id, group: "EXPENSE", category: "X", name: "X", amount: "1.00", schedule: "MONTHLY", due_day: null, payees: [], reason: "x" },
           { action: "update", line_id: "made-up", group: "EXPENSE", category: "X", name: "X", amount: "1.00", schedule: "MONTHLY", due_day: null, payees: [], reason: "x" },
@@ -101,8 +102,8 @@ describe("Recommendations from bank activity", () => {
     // What went out: payee names and aggregates; no account label, card or reference digits, or other users' data.
     const sent = seen[0];
     expect(sent).toContain("NETFLIX");
-    expect(sent).not.toContain("Personal Checking");
-    expect(sent).not.toContain("3337");
+    expect(sent).not.toContain("Checking");
+    expect(sent).not.toContain("0000");
     expect(sent).not.toContain("12345678");
     expect(sent).not.toContain("44219876");
     expect(sent).not.toContain("Their rent");
@@ -196,5 +197,120 @@ describe("Recommendations from bank activity", () => {
     expect(data.lines.filter((l) => l.category === "Home utilities").map((l) => l.name).sort()).toEqual(["Electric", "Water"]);
     await expect(renameCategory(other.id, b.id, "EXPENSE", "Groceries", "Mine")).rejects.toMatchObject({ status: 404 });
     await expect(renameCategory(user.id, b.id, "EXPENSE", "Nope", "X")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("gives each debt its own line, splits a shared card across lines, asks when unsure, and remembers answers", async () => {
+    const user = await makeUser("d");
+    const b = await createBudget(user.id, { kind: "PERSONAL", name: "Home", startMonth: thisMonth, start: "guided" });
+    await setActivityConsent(user.id, true);
+    let n = 0;
+    const tx = (date: string, amount: number, description: string) =>
+      prisma.budgetTransaction.create({ data: { budgetId: b.id, source: "mercury", externalId: `d${++n}`, date: new Date(`${date}T00:00:00Z`), amount: BigInt(amount), description, counterparty: description } });
+    for (const m of months) {
+      await tx(`${m}-01`, -150000, "Hearthstone Mortgage");
+      await tx(`${m}-05`, -40000, "Riverbend Credit Union");
+      await tx(`${m}-12`, -20000, "Northpeak Card");
+      await tx(`${m}-18`, -12000, "Summit Bank Card");
+      await tx(`${m}-08`, -30000, "Warehouse Club");
+      await tx(`${m}-22`, -20000, "Warehouse Club");
+    }
+    const start = await loadBudget(user.id, b.id);
+    const debtStarter = start.lines.find((l) => l.name === "Debt payments")!;
+    const groceries = start.lines.find((l) => l.name === "Groceries")!;
+
+    // First run lumps the debts into the starter line (what happened before this fix).
+    respond.current = (content) => {
+      const id = idsFrom(content);
+      return {
+        explanation: "Lumped.",
+        transfers: [],
+        questions: [],
+        items: [{ action: "update", line_id: debtStarter.id, group: "DEBT_SERVICE", category: "Debt", name: "Debt payments", amount: "720.00", schedule: "MONTHLY", due_day: null, payees: ["riverbend", "northpeak", "summit"].map((x) => ({ id: id(x), percent: 100 })), reason: "All loan payments" }],
+      };
+    };
+    const first = await foresightAnalyze(user.id, b.id);
+    await applyProposal(user.id, b.id, first.id, first.changes.map((c) => c.id));
+    expect(await prisma.budgetTransaction.count({ where: { budgetId: b.id, lineId: debtStarter.id } })).toBe(9);
+
+    // You split one Warehouse Club payment yourself; Foresight must leave it alone.
+    const mine = (await prisma.budgetTransaction.findFirst({ where: { budgetId: b.id, description: "Warehouse Club" }, orderBy: { date: "asc" } }))!;
+    await splitTransaction(user.id, b.id, mine.id, { parts: [{ amount: -30000, lineId: groceries.id }, { amount: 0 + 0, lineId: null }].map((p, i) => (i === 1 ? { ...p, amount: Number(mine.amount) + 30000 } : p)) as never });
+
+    await saveActivityAnswers(user.id, b.id, { context: "Warehouse Club is our credit card for groceries and gas." });
+
+    // Second run: separate lines, mortgage and HELOC under Housing, the lump removed, Warehouse Club split, one question.
+    respond.current = (content) => {
+      const id = idsFrom(content);
+      return {
+        explanation: "Separated.",
+        transfers: [],
+        questions: [{ question: "What is the Riverbend payment for?", payees: [id("riverbend")], options: ["Mortgage", "Home equity loan (HELOC)", "Car loan"] }],
+        items: [
+          { action: "add", line_id: null, group: "EXPENSE", category: "Housing", name: "Mortgage (Hearthstone)", amount: "1500.00", schedule: "MONTHLY", due_day: 1, payees: [{ id: id("hearthstone"), percent: 100 }], reason: "Monthly" },
+          { action: "add", line_id: null, group: "EXPENSE", category: "Housing", name: "HELOC (Riverbend)", amount: "400.00", schedule: "MONTHLY", due_day: 5, payees: [{ id: id("riverbend"), percent: 100 }], reason: "Monthly" },
+          { action: "add", line_id: null, group: "DEBT_SERVICE", category: "Credit cards", name: "Northpeak card", amount: "200.00", schedule: "MONTHLY", due_day: 12, payees: [{ id: id("northpeak"), percent: 100 }], reason: "Monthly" },
+          { action: "add", line_id: null, group: "DEBT_SERVICE", category: "Credit cards", name: "Summit card", amount: "120.00", schedule: "MONTHLY", due_day: 18, payees: [{ id: id("summit"), percent: 100 }], reason: "Monthly" },
+          { action: "remove", line_id: debtStarter.id, group: "DEBT_SERVICE", category: "Debt", name: "Debt payments", amount: "0", schedule: "MONTHLY", due_day: null, payees: [], reason: "Replaced by one line per debt" },
+          { action: "update", line_id: groceries.id, group: "EXPENSE", category: "Food", name: "Groceries", amount: "350.00", schedule: "MONTHLY", due_day: null, payees: [{ id: id("warehouse"), percent: 70 }], reason: "Warehouse Club card, mostly groceries" },
+          { action: "add", line_id: null, group: "EXPENSE", category: "Transportation", name: "Gas", amount: "150.00", schedule: "MONTHLY", due_day: null, payees: [{ id: id("warehouse"), percent: 30 }, { id: id("warehouse"), percent: 5 }], reason: "Rest of the Warehouse Club card" },
+        ],
+      };
+    };
+    seen.length = 0;
+    const second = await foresightAnalyze(user.id, b.id);
+    // Your note went along, as your own words.
+    expect(seen[0]).toContain("<notes>");
+    expect(seen[0]).toContain("groceries and gas");
+    // Warehouse Club can't go past 100%: the extra 5% was dropped.
+    const gas = second.changes.find((c) => c.lineName === "Gas")!.spec as { shares: { percent: number }[] };
+    expect(gas.shares.map((x) => x.percent)).toEqual([30]);
+    expect(second.questions).toHaveLength(1);
+    expect(second.questions[0].payees.map((p) => p.label)).toEqual(["Riverbend Credit Union"]);
+    expect(second.changes.find((c) => c.spec.op === "end_line")!.label).toBe('Remove "Debt payments"');
+    // The first proposal was applied, so it stays; nothing else open but this one.
+    expect(await prisma.budgetProposal.count({ where: { budgetId: b.id, status: "open" } })).toBe(1);
+
+    await applyProposal(user.id, b.id, second.id, second.changes.map((c) => c.id));
+    const after = await loadBudget(user.id, b.id);
+    const line = (name: string) => after.lines.find((l) => l.name === name)!;
+    expect(after.lines.some((l) => l.name === "Debt payments")).toBe(false);
+    expect(after.lines.filter((l) => l.category === "Housing").map((l) => l.name).sort()).toEqual(["HELOC (Riverbend)", "Mortgage (Hearthstone)"]);
+    expect(line("Northpeak card")).toMatchObject({ group: "DEBT_SERVICE", category: "Credit cards" });
+    expect(line("Groceries").category).toBe("Food");
+
+    const txns = await prisma.budgetTransaction.findMany({ where: { budgetId: b.id } });
+    const of = (d: string) => txns.filter((t) => t.description === d);
+    expect(of("Riverbend Credit Union").every((t) => t.lineId === line("HELOC (Riverbend)").id)).toBe(true);
+    expect(of("Northpeak Card").every((t) => t.lineId === line("Northpeak card").id)).toBe(true);
+    expect(of("Summit Bank Card").every((t) => t.lineId === line("Summit card").id)).toBe(true);
+    // Every Warehouse Club payment but yours is split 70 / 30 / rest unfiled (0 here, since the shares make 100).
+    const parts = (parentId: string) => txns.filter((t) => t.splitParentId === parentId);
+    for (const t of of("Warehouse Club").filter((x) => x.id !== mine.id)) {
+      const ps = parts(t.id);
+      expect(ps.map((p) => [Number(p.amount), p.lineId]).sort()).toEqual(
+        [
+          [Math.round(Number(t.amount) * 0.7), line("Groceries").id],
+          [Number(t.amount) - Math.round(Number(t.amount) * 0.7), line("Gas").id],
+        ].sort()
+      );
+      expect(ps.every((p) => p.userEditedAt === null)).toBe(true);
+    }
+    expect(parts(mine.id).every((p) => p.userEditedAt !== null)).toBe(true);
+    expect(parts(mine.id).map((p) => Number(p.amount)).sort()).toEqual([-30000, Number(mine.amount) + 30000].sort());
+
+    // Your answer is remembered per payee and sent with the next analysis.
+    await saveActivityAnswers(user.id, b.id, { proposalId: second.id, answers: [{ questionId: "q1", answer: "Home equity loan (HELOC)" }] });
+    const state = await activityState(user.id, b.id);
+    expect(state.notes.map((x) => x.label).sort()).toEqual(["Notes", "Riverbend Credit Union"]);
+    respond.current = () => ({ explanation: "Nothing new.", transfers: [], questions: [], items: [] });
+    seen.length = 0;
+    await foresightAnalyze(user.id, b.id);
+    expect(seen[0]).toContain("Home equity loan (HELOC)");
+
+    // The next Warehouse Club payment is split the same way on sync.
+    const fresh = await prisma.budgetTransaction.create({ data: { budgetId: b.id, source: "mercury", externalId: "next", date: new Date(`${thisMonth}-08T00:00:00Z`), amount: BigInt(-10000), description: "Warehouse Club", counterparty: "Warehouse Club" } });
+    expect(await fileLikeBefore(b.id, [fresh.id])).toBe(1);
+    const freshParts = await prisma.budgetTransaction.findMany({ where: { splitParentId: fresh.id } });
+    expect(freshParts.map((p) => [Number(p.amount), p.lineId]).sort()).toEqual([[-7000, line("Groceries").id], [-3000, line("Gas").id]].sort());
   });
 });
