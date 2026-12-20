@@ -326,6 +326,8 @@ export async function loadBudget(userId: string, budgetId: string, opts: { from?
     bankBalances: banks.map((x) => ({ label: x.label, balance: Number(x.balance), asOf: x.balanceAt?.toISOString() ?? null })),
     /** The owner's open debts from the Debt section, for lines that pay them (linked by debtId). */
     debts: await (await import("./debts")).listDebts(userId, today),
+    /** SimpleFIN is connected (Settings), so debts can be pulled from the bank. */
+    simplefinConnected: (await prisma.apiCredential.count({ where: { userId, provider: "simplefin" } })) > 0,
   };
 }
 export type LoadedBudget = Awaited<ReturnType<typeof loadBudget>>;

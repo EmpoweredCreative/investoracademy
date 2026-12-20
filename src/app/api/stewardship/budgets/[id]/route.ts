@@ -140,6 +140,10 @@ async function run(
         z.string().parse(b.to),
         rev.parse(b.revision),
       );
+    case "debts.pull":
+      return (await import("@/lib/stewardship/debts")).pullDebts(userId, id);
+    case "debt.save":
+      return (await import("@/lib/stewardship/debts")).saveDebtForLine(userId, id, str.parse(b.lineId), (b.input ?? {}) as Record<string, unknown>);
     case "line.merge":
       return svc.mergeLines(
         userId,

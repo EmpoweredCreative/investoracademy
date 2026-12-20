@@ -544,9 +544,7 @@ function LineDetails({
           <input className="el-input compact" type="date" defaultValue={line.expectedOn ?? ""} onBlur={(e) => (e.target.value || null) !== line.expectedOn && onUpdate({ expectedOn: e.target.value || null }, "expected date")} />
         </label>
       )}
-      {(line.debtId || line.group === "DEBT_SERVICE" || (line.group === "EXPENSE" && data && data.debts.length > 0)) && data && (
-        <DebtLink line={line} debts={data.debts} onUpdate={onUpdate} />
-      )}
+      {data && (line.debtId || looksLikeDebt(line)) && <DebtLink line={line} debts={data.debts} simplefin={data.simplefinConnected} onUpdate={onUpdate} />}
       <label className="sm:col-span-2">
         <span className="el-label">Note</span>
         <textarea className="el-textarea" rows={2} maxLength={2000} defaultValue={line.note ?? ""} onBlur={(e) => (e.target.value.trim() || null) !== line.note && onUpdate({ note: e.target.value.trim() || null }, "note")} />
@@ -802,48 +800,154 @@ function DebtChip({ debt }: { debt: DebtDTO | undefined }) {
   );
 }
 
-/** Link a line to a debt from the Debt section, and see that debt's figures. */
-function DebtLink({ line, debts, onUpdate }: { line: LineDTO; debts: DebtDTO[]; onUpdate: (patch: Record<string, unknown>, label: string) => void }) {
+/** A line that pays a loan or card: debt payments, or a mortgage, HELOC or loan elsewhere. */
+const looksLikeDebt = (line: LineDTO) => line.group === "DEBT_SERVICE" || /\b(mortgage|heloc|home equity|loan|card)\b/i.test(`${line.name} ${line.category ?? ""}`);
+
+/** The debt a line pays: its balance, rate, interest and payoff, entered here or pulled from SimpleFIN. */
+function DebtLink({ line, debts, simplefin, onUpdate }: { line: LineDTO; debts: DebtDTO[]; simplefin: boolean; onUpdate: (patch: Record<string, unknown>, label: string) => void }) {
+  const { run } = useBudget();
   const id = useId();
   const debt = debts.find((d) => d.id === line.debtId);
+  const [editing, setEditing] = useState(false);
+  const [pulled, setPulled] = useState<string | null>(null);
   const money = (m: number | null) => (m == null ? "—" : formatMoney(m, { cents: false }));
+  const pull = async () => {
+    setPulled(null);
+    const r = await run<{ accounts: number; created: number; linked: number }>("debts.pull");
+    if (r) setPulled(`Checked ${r.accounts} SimpleFIN account${r.accounts === 1 ? "" : "s"}: ${r.created} new debt${r.created === 1 ? "" : "s"}, ${r.linked} line${r.linked === 1 ? "" : "s"} linked.`);
+  };
   return (
     <div className="sm:col-span-2 lg:col-span-4 space-y-2">
       <div className="flex flex-wrap items-end gap-3">
-        <label>
-          <span className="el-label" id={id}>
-            Debt this pays
-          </span>
-          <select className="el-select compact" aria-labelledby={id} value={line.debtId ?? ""} onChange={(e) => onUpdate({ debtId: e.target.value || null }, e.target.value ? "link debt" : "unlink debt")}>
-            <option value="">Not linked</option>
-            {line.debtId && !debt && <option value={line.debtId}>A debt that was removed</option>}
-            {debts.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.lender} ({labelOf(DEBT_TYPE_OPTIONS, d.type as never)})
-              </option>
-            ))}
-          </select>
-        </label>
+        {debts.length > 0 && (
+          <label>
+            <span className="el-label" id={id}>
+              Debt this pays
+            </span>
+            <select className="el-select compact" aria-labelledby={id} value={line.debtId ?? ""} onChange={(e) => onUpdate({ debtId: e.target.value || null }, e.target.value ? "link debt" : "unlink debt")}>
+              <option value="">Not linked</option>
+              {line.debtId && !debt && <option value={line.debtId}>A debt that was removed</option>}
+              {debts.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.lender} ({labelOf(DEBT_TYPE_OPTIONS, d.type as never)})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <button className="el-btn secondary small" aria-expanded={editing} onClick={() => setEditing((x) => !x)}>
+          {debt ? "Edit debt details" : "Enter debt details"}
+        </button>
+        {simplefin && (
+          <button className="el-btn ghost small" onClick={() => void pull()}>
+            Pull debts from SimpleFIN
+          </button>
+        )}
         {debt && line.amount !== debt.payment && (
-          <button className="el-btn secondary small" onClick={() => onUpdate({ amount: debt.payment }, "use debt payment")}>
+          <button className="el-btn ghost small" onClick={() => onUpdate({ amount: debt.payment }, "use debt payment")}>
             Use its payment ({formatMoney(debt.payment)})
           </button>
         )}
-        <Link className="el-link text-sm" href="/stewardship/debt">
-          {debts.length ? "Update in Debt" : "Add debts in Debt"}
-        </Link>
       </div>
-      {debt && (
+      {pulled && <p className="text-xs el-muted" role="status">{pulled}</p>}
+      {!debt && !editing && <p className="text-xs el-muted">Enter this debt&apos;s balance and rate to see what it costs in interest and when it&apos;s paid off.{simplefin ? " Or pull your loans and cards from SimpleFIN." : ""}</p>}
+      {editing && <DebtForm line={line} debt={debt} onDone={() => setEditing(false)} />}
+      {debt && !editing && (
         <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
           <DebtFact label="Balance" value={money(debt.balance)} hint={debt.balanceEstimated ? `Estimated · verified ${formatDay(debt.balanceAsOf, true)}` : debt.syncedFrom ? `From ${debt.syncedFrom} · ${formatDay(debt.balanceAsOf, true)}` : `As of ${formatDay(debt.balanceAsOf, true)}`} />
           <DebtFact label="APR" value={debt.apr == null ? "Not set" : `${debt.apr}%${debt.aprIsEstimate ? " (est.)" : ""}`} />
           <DebtFact label="Payment" value={formatMoney(debt.payment)} hint={debt.lastPayment ? `Paid ${formatMoney(debt.lastPayment.amount)} on ${formatDay(debt.lastPayment.date, true)}` : undefined} />
-          <DebtFact label="Payoff date" value={debt.payoffMonth ? formatMonth(debt.payoffMonth, "short") : debt.notPayingDown ? "Never at this payment" : "—"} />
+          <DebtFact label="Payoff date" value={debt.payoffMonth ? formatMonth(debt.payoffMonth, "short") : debt.notPayingDown ? "Never at this payment" : debt.apr == null ? "Needs the APR" : "—"} />
           <DebtFact label="Interest / mo" value={money(debt.monthlyInterest)} />
           <DebtFact label="Interest this year" value={money(debt.yearlyInterest)} />
           <DebtFact label="Interest left" value={money(debt.remainingInterest)} />
         </dl>
       )}
+    </div>
+  );
+}
+
+/** Lender, type, balance, rate and payment for the debt a line pays. Saved like the Debt page saves them. */
+function DebtForm({ line, debt, onDone }: { line: LineDTO; debt: DebtDTO | undefined; onDone: () => void }) {
+  const { run, data } = useBudget();
+  const today = data?.today ?? new Date().toISOString().slice(0, 10);
+  const guessType = (n: string) => (/mortgage/i.test(n) ? "MORTGAGE" : /heloc|equity/i.test(n) ? "HELOC" : /auto|car|truck|van|vehicle/i.test(n) ? "AUTO" : /card/i.test(n) ? "CREDIT_CARD" : /student/i.test(n) ? "STUDENT" : "PERSONAL");
+  const dollars = (m: number | null | undefined) => (m == null ? "" : (m / 100).toFixed(2));
+  const [f, setF] = useState({
+    lender: debt?.lender ?? (line.name.match(/\(([^)]+)\)/)?.[1] ?? line.name),
+    type: debt?.type ?? guessType(`${line.name} ${line.category ?? ""}`),
+    balance: dollars(debt?.balance),
+    balanceAsOf: debt && !debt.syncedFrom ? debt.balanceAsOf : today,
+    apr: debt?.apr == null ? "" : String(debt.apr),
+    monthlyPayment: dollars(debt ? debt.monthlyPayment : line.amount),
+  });
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const synced = !!debt?.syncedFrom;
+  const save = async () => {
+    setError(null);
+    const balance = Number(f.balance.replace(/[$,]/g, ""));
+    const payment = Number(f.monthlyPayment.replace(/[$,]/g, ""));
+    const apr = f.apr.trim() === "" ? null : Number(f.apr.replace("%", ""));
+    if (!f.lender.trim()) return setError("Enter the lender.");
+    if (!synced && (!Number.isFinite(balance) || balance < 0)) return setError("Enter the balance you owe.");
+    if (!Number.isFinite(payment) || payment < 0) return setError("Enter the monthly payment.");
+    if (apr != null && (!Number.isFinite(apr) || apr < 0 || apr > 100)) return setError("Enter the APR as a percent, like 6.5.");
+    const input = { lender: f.lender.trim(), type: f.type, monthlyPayment: payment, apr, ...(synced ? {} : { balance, balanceAsOf: f.balanceAsOf }) };
+    try {
+      await run("debt.save", { lineId: line.id, input }, { throws: true });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <div className="el-card space-y-2" style={{ padding: 10 }}>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label>
+          <span className="el-label">Lender</span>
+          <input className="el-input compact" value={f.lender} maxLength={120} onChange={set("lender")} />
+        </label>
+        <label>
+          <span className="el-label">Type</span>
+          <select className="el-select compact" value={f.type} onChange={set("type")}>
+            {DEBT_TYPE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span className="el-label">APR (%)</span>
+          <input className="el-input compact" inputMode="decimal" placeholder="e.g. 6.5" value={f.apr} onChange={set("apr")} />
+        </label>
+        <label>
+          <span className="el-label">Balance owed ($)</span>
+          <input className="el-input compact" inputMode="decimal" value={f.balance} disabled={synced} onChange={set("balance")} />
+          {synced && <span className="text-xs el-muted">Kept current by {debt!.syncedFrom} through SimpleFIN</span>}
+        </label>
+        {!synced && (
+          <label>
+            <span className="el-label">Balance as of</span>
+            <input className="el-input compact" type="date" max={today} value={f.balanceAsOf} onChange={set("balanceAsOf")} />
+          </label>
+        )}
+        <label>
+          <span className="el-label">Monthly payment ($)</span>
+          <input className="el-input compact" inputMode="decimal" value={f.monthlyPayment} onChange={set("monthlyPayment")} />
+          {f.type === "MORTGAGE" && <span className="text-xs el-muted">Principal and interest; escrow can be added on the Debt page.</span>}
+        </label>
+      </div>
+      {error && <p className="text-xs" style={{ color: "var(--el-danger, #b42318)" }} role="alert">{error}</p>}
+      <div className="flex gap-2">
+        <button className="el-btn small" onClick={() => void save()}>
+          {debt ? "Save" : "Add debt"}
+        </button>
+        <button className="el-btn ghost small" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }

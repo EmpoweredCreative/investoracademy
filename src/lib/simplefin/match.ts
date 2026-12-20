@@ -54,6 +54,12 @@ const TYPE_WORDS: Record<string, RegExp> = {
   PERSONAL: /\b(personal|signature|installment)\b/i,
 };
 
+/** The debt type an account or line name points to ("Truck loan" → AUTO), or null. */
+export function typeFromName(name: string): string | null {
+  for (const [type, re] of Object.entries(TYPE_WORDS)) if (re.test(name)) return type;
+  return null;
+}
+
 const owed = (a: MatchAccount) => Math.abs(a.balance);
 const closeness = (d: MatchDebt, a: MatchAccount) => Math.abs(owed(a) - d.balance) / Math.max(1, d.balance);
 
