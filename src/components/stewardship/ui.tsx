@@ -76,22 +76,66 @@ export function EmptyState({ title, body, action }: { title: string; body?: Reac
   );
 }
 
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/**
+ * Month and year as two dropdowns. The browser's own month input varies by
+ * browser and in some only scrolls through one year, so it isn't used.
+ */
+export function MonthPicker({
+  value,
+  onChange,
+  min,
+  max,
+  compact,
+  labelledBy,
+  label,
+}: {
+  value: Ym;
+  onChange: (m: Ym) => void;
+  min?: Ym;
+  max?: Ym;
+  compact?: boolean;
+  labelledBy?: string;
+  label?: string;
+}) {
+  const year = Number(value.slice(0, 4));
+  const mon = Number(value.slice(5, 7));
+  const now = new Date().getFullYear();
+  const lo = min ? Number(min.slice(0, 4)) : Math.min(year, now) - 5;
+  const hi = max ? Number(max.slice(0, 4)) : Math.max(year, now) + 5;
+  const years: number[] = [];
+  for (let y = lo; y <= hi; y++) years.push(y);
+  const ym = (y: number, m: number): Ym => `${y}-${String(m).padStart(2, "0")}`;
+  const clamp = (m: Ym): Ym => (min && m < min ? min : max && m > max ? max : m);
+  const cls = `el-select${compact ? " compact" : ""}`;
+  return (
+    <div className="inline-flex items-center gap-2" role="group" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : label ?? "Month"}>
+      <select className={cls} style={{ width: "auto" }} aria-label="Month" value={mon} onChange={(e) => onChange(clamp(ym(year, Number(e.target.value))))}>
+        {MONTH_NAMES.map((n, i) => (
+          <option key={n} value={i + 1} disabled={(!!min && ym(year, i + 1) < min) || (!!max && ym(year, i + 1) > max)}>
+            {n}
+          </option>
+        ))}
+      </select>
+      <select className={cls} style={{ width: "auto" }} aria-label="Year" value={year} onChange={(e) => onChange(clamp(ym(Number(e.target.value), mon)))}>
+        {years.map((y) => (
+          <option key={y} value={y}>
+            {y}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export function MonthSelect({ month, onChange, min, max }: { month: Ym; onChange: (m: Ym) => void; min?: Ym; max?: Ym }) {
   return (
     <div className="inline-flex items-center gap-1" role="group" aria-label="Month">
       <button className="el-btn ghost small" aria-label="Previous month" disabled={!!min && month <= min} onClick={() => onChange(addMonthsYm(month, -1))}>
         <ChevronLeft size={16} />
       </button>
-      <input
-        type="month"
-        className="el-input compact el-num"
-        style={{ width: 172 }}
-        aria-label="Choose month"
-        value={month}
-        min={min}
-        max={max}
-        onChange={(e) => /^\d{4}-\d{2}$/.test(e.target.value) && onChange(e.target.value)}
-      />
+      <MonthPicker value={month} onChange={onChange} min={min} max={max} compact label="Choose month" />
       <button className="el-btn ghost small" aria-label="Next month" disabled={!!max && month >= max} onClick={() => onChange(addMonthsYm(month, 1))}>
         <ChevronRight size={16} />
       </button>

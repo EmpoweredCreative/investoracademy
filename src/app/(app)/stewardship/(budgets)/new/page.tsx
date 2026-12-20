@@ -8,7 +8,7 @@ import { parseMinor } from "@/lib/stewardship/money";
 import type { BudgetDTO } from "@/lib/stewardship/service";
 import { request } from "@/components/stewardship/api";
 import { useBudget } from "@/components/stewardship/BudgetContext";
-import { Notice } from "@/components/stewardship/ui";
+import { MonthPicker, Notice } from "@/components/stewardship/ui";
 
 const thisMonth = () => new Date().toLocaleDateString("en-CA").slice(0, 7);
 
@@ -83,10 +83,12 @@ export default function CreateBudgetPage() {
               <span className="el-label">Name</span>
               <input className="el-input" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
             </label>
-            <label>
-              <span className="el-label">Starting month</span>
-              <input className="el-input" type="month" required value={month} onChange={(e) => setMonth(e.target.value)} />
-            </label>
+            <div>
+              <span className="el-label" id="start-month-label">
+                Starting month
+              </span>
+              <MonthPicker value={month} onChange={setMonth} labelledBy="start-month-label" />
+            </div>
             <label className="sm:col-span-2">
               <span className="el-label">Estimated monthly {kind === "BUSINESS" ? "revenue" : "take-home income"} (optional)</span>
               <input

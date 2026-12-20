@@ -11,7 +11,7 @@ import { formatMoney, parseMinor, minorToInput } from "@/lib/stewardship/money";
 import { formatMonth } from "@/lib/stewardship/months";
 import { ApiError, budgetAction, request } from "./api";
 import { useBudget } from "./BudgetContext";
-import { Notice } from "./ui";
+import { MonthPicker, Notice } from "./ui";
 
 interface Status {
   configured: boolean;
@@ -223,10 +223,10 @@ export function ForesightPanel({ onClose }: { onClose?: () => void }) {
                         />
                       </label>
                       {c.startMonth && (
-                        <label className="text-xs">
+                        <div className="text-xs">
                           <span className="el-label">Starts</span>
-                          <input className="el-input compact" type="month" defaultValue={c.startMonth} onBlur={(ev) => /^\d{4}-\d{2}$/.test(ev.target.value) && setEdits((x) => ({ ...x, [c.id]: { ...x[c.id], startMonth: ev.target.value } }))} />
-                        </label>
+                          <MonthPicker compact label="Starts" value={e.startMonth ?? c.startMonth} onChange={(m) => setEdits((x) => ({ ...x, [c.id]: { ...x[c.id], startMonth: m } }))} />
+                        </div>
                       )}
                     </div>
                   )}
