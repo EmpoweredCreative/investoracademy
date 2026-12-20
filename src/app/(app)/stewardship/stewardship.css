@@ -357,3 +357,23 @@
   font-family: var(--font-inter-tab), var(--font-inter), system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
+
+/* Line details open under a row of a table that can be wider than the screen: keep them
+   in view (pinned to the visible width while the table scrolls sideways) and let their
+   fields wrap to the space there is, not the window's width. */
+.el-plan-scroll {
+  container-type: inline-size;
+}
+.el .el-detail-pane {
+  position: sticky;
+  left: 0;
+  width: calc(100cqw - 64px);
+  max-width: 100%;
+}
+.el .el-fit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--min, 160px), 100%), 1fr));
+}
+.el .el-span-all {
+  grid-column: 1 / -1;
+}

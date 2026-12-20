@@ -288,7 +288,7 @@ export function PlanTable({ mode, month }: { mode: Mode; month: Ym }) {
 
   return (
     <div className="el-card" style={{ padding: 0 }}>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto el-plan-scroll">
         <table className="el-table" aria-label={mode === "review" ? "Your plan" : `Plan for ${formatMonth(month)}`}>
           <thead>
             <tr>
@@ -463,7 +463,7 @@ function LineDetails({
   const listId = useId();
   const overrides = Object.entries(line.overrides ?? {}).sort();
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 py-2 text-sm">
+    <div className="el-detail-pane el-fit-grid gap-3 py-2 text-sm" style={{ ["--min" as string]: "170px" }}>
       {mode === "month" && (
         <label className="md:hidden">
           <span className="el-label">How often</span>
@@ -545,7 +545,7 @@ function LineDetails({
         </label>
       )}
       {data && (line.debtId || looksLikeDebt(line)) && <DebtLink line={line} debts={data.debts} simplefin={data.simplefinConnected} onUpdate={onUpdate} />}
-      <label className="sm:col-span-2">
+      <label className="el-span-all">
         <span className="el-label">Note</span>
         <textarea className="el-textarea" rows={2} maxLength={2000} defaultValue={line.note ?? ""} onBlur={(e) => (e.target.value.trim() || null) !== line.note && onUpdate({ note: e.target.value.trim() || null }, "note")} />
       </label>
@@ -561,7 +561,7 @@ function LineDetails({
         </label>
       </div>
       {overrides.length > 0 && (
-        <div className="sm:col-span-2 lg:col-span-4">
+        <div className="el-span-all">
           <span className="el-label">Months set differently</span>
           <ul className="flex flex-wrap gap-2">
             {overrides.map(([m, v]) => (
@@ -817,7 +817,7 @@ function DebtLink({ line, debts, simplefin, onUpdate }: { line: LineDTO; debts: 
     if (r) setPulled(`Checked ${r.accounts} SimpleFIN account${r.accounts === 1 ? "" : "s"}: ${r.created} new debt${r.created === 1 ? "" : "s"}, ${r.linked} line${r.linked === 1 ? "" : "s"} linked.`);
   };
   return (
-    <div className="sm:col-span-2 lg:col-span-4 space-y-2">
+    <div className="el-span-all space-y-2">
       <div className="flex flex-wrap items-end gap-3">
         {debts.length > 0 && (
           <label>
@@ -853,7 +853,7 @@ function DebtLink({ line, debts, simplefin, onUpdate }: { line: LineDTO; debts: 
       {!debt && !editing && <p className="text-xs el-muted">Enter this debt&apos;s balance and rate to see what it costs in interest and when it&apos;s paid off.{simplefin ? " Or pull your loans and cards from SimpleFIN." : ""}</p>}
       {editing && <DebtForm line={line} debt={debt} onDone={() => setEditing(false)} />}
       {debt && !editing && (
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+        <dl className="el-fit-grid gap-2 text-xs" style={{ ["--min" as string]: "130px" }}>
           <DebtFact label="Balance" value={money(debt.balance)} hint={debt.balanceEstimated ? `Estimated · verified ${formatDay(debt.balanceAsOf, true)}` : debt.syncedFrom ? `From ${debt.syncedFrom} · ${formatDay(debt.balanceAsOf, true)}` : `As of ${formatDay(debt.balanceAsOf, true)}`} />
           <DebtFact label="APR" value={debt.apr == null ? "Not set" : `${debt.apr}%${debt.aprIsEstimate ? " (est.)" : ""}`} />
           <DebtFact label="Payment" value={formatMoney(debt.payment)} hint={debt.lastPayment ? `Paid ${formatMoney(debt.lastPayment.amount)} on ${formatDay(debt.lastPayment.date, true)}` : undefined} />
@@ -903,7 +903,7 @@ function DebtForm({ line, debt, onDone }: { line: LineDTO; debt: DebtDTO | undef
   };
   return (
     <div className="el-card space-y-2" style={{ padding: 10 }}>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="el-fit-grid gap-2" style={{ ["--min" as string]: "170px" }}>
         <label>
           <span className="el-label">Lender</span>
           <input className="el-input compact" value={f.lender} maxLength={120} onChange={set("lender")} />
